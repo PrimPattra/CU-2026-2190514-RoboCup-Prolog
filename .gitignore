@@ -1,0 +1,7 @@
+# SWI-Prolog temporary files
+*.qlf
+*.log
+*~
+
+# VS Code settings (ถ้าไม่อยากให้ตั้งค่าเครื่องเราไปทับเพื่อน)
+.vscode/
