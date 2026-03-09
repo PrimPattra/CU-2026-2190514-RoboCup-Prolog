@@ -22,8 +22,23 @@
 % Define the soccer field dimensions (Width: 100, Height: 50)
 field(size(100, 50)).
 
-% Define the ball's initial position
+% Define the ball initial position
 ball(position(50, 25)).
+
+% Define zone
+zone(team1, defender, 0, 50, 0, 50).
+zone(team1, goalkeeper, 0, 15, 0, 50).
+zone(team1, forward, 30, 100, 0, 50).
+
+zone(team2, defender, 50, 100, 0, 50).
+zone(team2, goalkeeper, 85, 100, 0, 50).
+zone(team2, forward, 0, 70, 0, 50).
+
+% Succeeds -position is within the allowed zone 
+within_zone(Team, Role, X, Y) :-
+    zone(Team, Role, MinX, MaxX, MinY, MaxY),
+    X >= MinX, X =< MaxX,
+    Y >= MinY, Y =< MaxY.
 
 % --- TEAM 1 (Starting on the left side) ---
 player(team1, goalkeeper, position(5, 25), stamina(100)).
@@ -38,12 +53,51 @@ player(team2, forward, position(55, 25), stamina(100)).
 
 % --- GOAL POSITIONS ---
 
-% Team 1 attacks the right side of the field (X=100, Y=25)
-goal_position(team1, position(100, 25)).
+% --- GOAL AREAS (box instead of single point) ---
+% goal_area(Team, MinX, MaxX, MinY, MaxY)
+goal_area(team1, 98, 100, 20, 30). % right side goal box
+goal_area(team2, 0, 2, 20, 30). % left side goal box
 
-% Team 2 attacks the left side of the field (X=0, Y=25)
-goal_position(team2, position(0, 25)).
+% Check if ball is inside a goal box
+ball_in_goal(Team) :-
+    ball(position(BX, BY)),
+    goal_area(Team, MinX, MaxX, MinY, MaxY),
+    BX >= MinX,
+    BX =< MaxX,
+    BY >= MinY,
+    BY =< MaxY.
 
+check_goal :-
+    ball_in_goal(team1),
+    write('Team1 SCORES!'), nl,
+    retract(ball(_)),
+    assertz(ball(position(50,25))).
+
+check_goal :-
+    ball_in_goal(team2),
+    write('Team2 SCORES!'), nl,
+    retract(ball(_)),
+    assertz(ball(position(50,25))).
+
+
+% --- Role-based Stamina Recovery ---
+recovery_rate(goalkeeper, 10).
+recovery_rate(defender, 5).
+recovery_rate(forward, 2).
+
+% Recover stamina for a player who is below max
+recover_stamina(Team, Role) :-
+    player(Team, Role, position(X, Y), stamina(S)),
+    recovery_rate(Role, R),
+    S < 100,                    % only recover if not already full
+    NewS is min(100, S + R),    % cap recovery at 100
+    retract(player(Team, Role, position(X, Y), stamina(S))),
+    assertz(player(Team, Role, position(X, Y), stamina(NewS))),
+    format('~w ~w recovers stamina to ~w~n', [Team, Role, NewS]).
+
+% Fallback: player already at full stamina — do nothing
+recover_stamina(Team, Role) :-
+    player(Team, Role, _, stamina(100)).
 
 % --- MOVEMENT LOGIC ---
 
@@ -66,11 +120,18 @@ move_towards_ball(Team, Role) :-
     NewX is X1 + DX, 
     NewY is Y1 + DY, 
     NewS is S - 1, % Deduct stamina
-    
-    retract(player(Team, Role, position(X1, Y1), stamina(S))), 
-    assertz(player(Team, Role, position(NewX, NewY), stamina(NewS))), 
-    format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS]). 
 
+    % Zone check — enforces boundaries for ALL roles
+    (   within_zone(Team, Role, NewX, NewY)
+    ->  % New position is legal — move and deduct stamina
+        NewS is S - 1,
+        retract(player(Team, Role, position(X1, Y1), stamina(S))),
+        assertz(player(Team, Role, position(NewX, NewY), stamina(NewS))),
+        format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS])
+    ;   % Outside allowed zone — player stays put
+        format('~w ~w stays at (~w, ~w) — zone boundary~n', [Team, Role, X1, Y1])
+    ).
+   
 % 2. Fallback rule if stamina is 0 (Player stays still)
 move_towards_ball(Team, Role) :-
     player(Team, Role, position(X1, Y1), stamina(0)),
