@@ -113,6 +113,8 @@ recover_stamina(Team, Role) :-
     player(Team, Role, _, stamina(S)),
     format('~w ~w is active — no stamina recovery~n', [Team, Role]).
 
+% Find next available sub number for this team+role
+
 % --- MOVEMENT LOGIC ---
 
 % Helper function to normalize movement (1 step at a time)
