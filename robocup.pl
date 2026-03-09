@@ -34,6 +34,13 @@ zone(team2, defender, 50, 100, 0, 50).
 zone(team2, goalkeeper, 98, 100, 20, 30). % Goalkeeper can only travel left and right in front of the goal
 zone(team2, forward, 0, 100, 0, 50). % can go anywhere
 
+% If player is more than 20 units from ball -they are resting
+is_resting(Team, Role) :-
+    player(Team, Role, position(X, Y), _),
+    ball(position(BX, BY)),
+    abs(X - BX) > 20,
+    abs(Y - BY) > 20.
+
 % Succeeds -position is within the allowed zone 
 within_zone(Team, Role, X, Y) :-
     zone(Team, Role, MinX, MaxX, MinY, MaxY),
@@ -87,6 +94,7 @@ recovery_rate(forward, 2).
 
 % Recover stamina for a player who is below max
 recover_stamina(Team, Role) :-
+    is_resting(Team,Role),
     player(Team, Role, position(X, Y), stamina(S)),
     recovery_rate(Role, R),
     S < 100,                    % only recover if not already full
@@ -99,6 +107,12 @@ recover_stamina(Team, Role) :-
 recover_stamina(Team, Role) :-
     player(Team, Role, _, stamina(100)).
 
+% New fallback — player is active, no recovery
+recover_stamina(Team, Role) :-
+    \+ is_resting(Team, Role),
+    player(Team, Role, _, stamina(S)),
+    format('~w ~w is active — no stamina recovery~n', [Team, Role]).
+
 % --- MOVEMENT LOGIC ---
 
 % Helper function to normalize movement (1 step at a time)
@@ -106,7 +120,8 @@ sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
 
-
+occupied(X,Y) :-
+    player(_,_,position(X,Y),_).
 
 % 1. Move a player towards the ball (If they have stamina > 0)
 move_towards_ball(Team, Role) :-
@@ -124,7 +139,8 @@ move_towards_ball(Team, Role) :-
     NewS is S - 1, % Deduct stamina
 
     % Zone check — enforces boundaries for ALL roles
-    (   within_zone(Team, Role, NewX, NewY)
+    (   within_zone(Team, Role, NewX, NewY),
+        \+ occupied(NewX, NewY)
     ->  % New position is legal — move and deduct stamina
         NewS is S - 1,
         retract(player(Team, Role, position(X1, Y1), stamina(S))),
@@ -138,6 +154,10 @@ move_towards_ball(Team, Role) :-
 move_towards_ball(Team, Role) :-
     player(Team, Role, _, stamina(0)),
     format('~w ~w is too tired to move!~n', [Team, Role]).
+    
+
+
+    
 %-----------------------------------------KICK ZONE------------------------------------------------
 %----- KICK FACT --------
 % KICK POWER BY ROLE
@@ -178,7 +198,9 @@ kick_ball(Team, Role) :-
     field(size(MaxX,MaxY)),
     NewBallX is max(0,min(MaxX,TempX)),
     NewBallY is max(0,min(MaxY,TempY)),
-n(NewBallX, NewBallY))),
+
+    retract(ball(position(X2,Y2))),
+    assertz(ball(position(NewBallX,NewBallY))),
     format('~w ~w kicks the ball to (~w, ~w)~n', [Team, Role, NewBallX, NewBallY]).
 
     
