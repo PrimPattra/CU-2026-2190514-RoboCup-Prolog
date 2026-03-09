@@ -134,7 +134,7 @@ move_towards_ball(Team, Role) :-
    
 % 2. Fallback rule if stamina is 0 (Player stays still)
 move_towards_ball(Team, Role) :-
-    player(Team, Role, position(X1, Y1), stamina(0)),
+    player(Team, Role, _, stamina(0)),
     format('~w ~w is too tired to move!~n', [Team, Role]).
 
 
@@ -142,26 +142,24 @@ move_towards_ball(Team, Role) :-
 
 % Kick the ball towards the target goal
 kick_ball(Team, Role) :-
-    player(Team, Role, position(X1, Y1), stamina(S)),
+    player(Team, Role, position(X1, Y1), stamina(_)),
     ball(position(X2, Y2)),
     
     % Check if within 10 units
     abs(X1 - X2) =< 10, 
     abs(Y1 - Y2) =< 10,
     
-    goal_position(Team, position(GoalX, GoalY)),
-    
+    goal_area(Team, MinX, MaxX, MinY, MaxY),
+    GoalX is (MinX + MaxX) // 2,  % center X of goal box
+    GoalY is (MinY + MaxY) // 2,  % center Y of goal box
     XDiff is GoalX - X2,
     YDiff is GoalY - Y2,
     sign(XDiff, DX),
     sign(YDiff, DY),
-    
     NewBallX is X2 + DX,
     NewBallY is Y2 + DY,
-    
     retract(ball(position(X2, Y2))),
     assertz(ball(position(NewBallX, NewBallY))),
-    
     format('~w ~w kicks the ball to (~w, ~w)~n', [Team, Role, NewBallX, NewBallY]).
 
 
@@ -169,7 +167,7 @@ kick_ball(Team, Role) :-
 
 % Goalkeeper catches the ball if close enough
 catch_ball(Team, Role) :-
-    player(Team, Role, position(X, Y), stamina(S)),
+    player(Team, Role, position(X, Y), stamina(_)),
     Role = goalkeeper,
     ball(position(BX, BY)),
     
