@@ -27,12 +27,12 @@ ball(position(50, 25)).
 
 % Define zone
 zone(team1, defender, 0, 50, 0, 50).
-zone(team1, goalkeeper, 0, 15, 0, 50).
-zone(team1, forward, 30, 100, 0, 50).
+zone(team1, goalkeeper, 0, 2, 20, 30). % Goalkeeper can only travel left and right in front of the goal
+zone(team1, forward, 0, 100, 0, 50). % can go anywhere
 
 zone(team2, defender, 50, 100, 0, 50).
-zone(team2, goalkeeper, 85, 100, 0, 50).
-zone(team2, forward, 0, 70, 0, 50).
+zone(team2, goalkeeper, 98, 100, 20, 30). % Goalkeeper can only travel left and right in front of the goal
+zone(team2, forward, 0, 100, 0, 50). % can go anywhere
 
 % Succeeds -position is within the allowed zone 
 within_zone(Team, Role, X, Y) :-
@@ -106,6 +106,8 @@ sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
 
+
+
 % 1. Move a player towards the ball (If they have stamina > 0)
 move_towards_ball(Team, Role) :-
     player(Team, Role, position(X1, Y1), stamina(S)), 
@@ -136,7 +138,12 @@ move_towards_ball(Team, Role) :-
 move_towards_ball(Team, Role) :-
     player(Team, Role, _, stamina(0)),
     format('~w ~w is too tired to move!~n', [Team, Role]).
-
+%-----------------------------------------KICK ZONE------------------------------------------------
+%----- KICK FACT --------
+% KICK POWER BY ROLE
+kick_power(forward, 6).
+kick_power(defender, 4).
+kick_power(goalkeeper, 8).
 
 % --- KICKING LOGIC ---
 
@@ -150,18 +157,31 @@ kick_ball(Team, Role) :-
     abs(Y1 - Y2) =< 10,
     
     goal_area(Team, MinX, MaxX, MinY, MaxY),
+    
     GoalX is (MinX + MaxX) // 2,  % center X of goal box
     GoalY is (MinY + MaxY) // 2,  % center Y of goal box
     XDiff is GoalX - X2,
     YDiff is GoalY - Y2,
     sign(XDiff, DX),
     sign(YDiff, DY),
+
+    kick_power(Role,Power),
+    
+    random_between(-1,1,RX),
+    random_between(-1,1,RY),
+    
     NewBallX is X2 + DX,
-    NewBallY is Y2 + DY,
-    retract(ball(position(X2, Y2))),
-    assertz(ball(position(NewBallX, NewBallY))),
+    NewBallY is Y2 + DY
+    retract(ball(positi * Power + RXon(X2, Y2))),
+    assertz(ball(positi * Power + RYo
+
+    field(size(MaxX,MaxY)),
+    NewBallX is max(0,min(MaxX,TempX)),
+    NewBallY is max(0,min(MaxY,TempY)),
+n(NewBallX, NewBallY))),
     format('~w ~w kicks the ball to (~w, ~w)~n', [Team, Role, NewBallX, NewBallY]).
 
+    
 
 % --- GOALKEEPER LOGIC ---
 
@@ -211,4 +231,5 @@ run_simulation(N) :-
     N > 0,
     simulate_round,
     NextN is N - 1,
+    run_simulation(NextN).    NextN is N - 1,
     run_simulation(NextN).
