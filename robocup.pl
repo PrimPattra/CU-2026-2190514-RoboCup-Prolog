@@ -1,15 +1,4 @@
 % ==========================================
-% ZONE 1: World Model & Knowledge Base
-% Por&RR
-% ==========================================
-
-% ==========================================
-% ZONE 2: Logic
-% Nine&Prim&Proud
-% ==========================================
-
-
-% ==========================================
 % ELEMENTARY ROBOCUP SIMULATION IN PROLOG
 % ==========================================
 
@@ -19,20 +8,25 @@
 
 % --- STATIC ENVIRONMENT SETUP ---
 
-% Define the soccer field dimensions (Width: 100, Height: 50)
-field(size(100, 50)).
+% Define the soccer field dimensions (Width: 100, Height: 70)
+field(size(100, 70)).
 
 % Define the ball initial position
-ball(position(50, 25)).
+ball(position(50, 35)).
 
 % Define zone
-zone(team1, defender, 0, 50, 0, 50).
-zone(team1, goalkeeper, 0, 2, 20, 30). % Goalkeeper can only travel left and right in front of the goal
-zone(team1, forward, 0, 100, 0, 50). % can go anywhere
+zone(team1, goalkeeper, 0, 15, 15, 55).
+zone(team1, forward1, 40, 100, 0, 70). 
+zone(team1, forward2, 40, 100, 0, 70). 
+zone(team1, defender1, 0, 70, 0, 70).
+zone(team1, defender2, 0, 70, 0, 70).
 
-zone(team2, defender, 50, 100, 0, 50).
-zone(team2, goalkeeper, 98, 100, 20, 30). % Goalkeeper can only travel left and right in front of the goal
-zone(team2, forward, 0, 100, 0, 50). % can go anywhere
+
+zone(team2, goalkeeper, 85, 100, 15, 55). 
+zone(team2, forward1, 0, 60, 0, 70). 
+zone(team2, forward2, 0, 60, 0, 70).
+zone(team2, defender1, 30, 100, 0, 70).
+zone(team2, defender2, 30, 100, 0, 70).
 
 % If player is more than 20 units from ball -they are resting
 is_resting(Team, Role) :-
@@ -49,21 +43,26 @@ within_zone(Team, Role, X, Y) :-
 
 % --- TEAM 1 (Starting on the left side) ---
 player(team1, goalkeeper, position(5, 25), stamina(100)).
-player(team1, defender, position(25, 25), stamina(100)).
-player(team1, forward, position(45, 25), stamina(100)).
+player(team1, defender1, position(25, 25), stamina(100)).
+player(team1, defender2, position(25, 25), stamina(100)).
+player(team1, forward1, position(45, 25), stamina(100)).
+player(team1, forward2, position(45, 25), stamina(100)).
+
 
 % --- TEAM 2 (Starting on the right side) ---
 player(team2, goalkeeper, position(95, 25), stamina(100)).
-player(team2, defender, position(75, 25), stamina(100)).
-player(team2, forward, position(55, 25), stamina(100)).
+player(team2, defender1, position(75, 25), stamina(100)).
+player(team2, defender2, position(75, 25), stamina(100)).
+player(team2, forward1, position(55, 25), stamina(100)).
+player(team2, forward2, position(55, 25), stamina(100)).
 
 
 % --- GOAL POSITIONS ---
 
 % --- GOAL AREAS (box instead of single point) ---
 % goal_area(Team, MinX, MaxX, MinY, MaxY)
-goal_area(team1, 98, 100, 20, 30). % right side goal box
-goal_area(team2, 0, 2, 20, 30). % left side goal box
+goal_area(team1, 98, 100, 30, 40). % right side goal box
+goal_area(team2, 0, 2, 30, 40). % left side goal box
 
 % Check if ball is inside a goal box
 ball_in_goal(Team) :-
@@ -78,19 +77,24 @@ check_goal :-
     ball_in_goal(team1),
     write('Team1 SCORES!'), nl,
     retract(ball(_)),
-    assertz(ball(position(50,25))).
+    assertz(ball(position(50,35))),
+    !.
 
 check_goal :-
     ball_in_goal(team2),
     write('Team2 SCORES!'), nl,
     retract(ball(_)),
-    assertz(ball(position(50,25))).
+    assertz(ball(position(50,35))),
+    !.
+check_goal :- true.
 
 
 % --- Role-based Stamina Recovery ---
 recovery_rate(goalkeeper, 10).
-recovery_rate(defender, 5).
-recovery_rate(forward, 2).
+recovery_rate(defender1, 5).
+recovery_rate(defender2, 5).
+recovery_rate(forward1, 2).
+recovery_rate(forward2, 2).
 
 % Recover stamina for a player who is below max
 recover_stamina(Team, Role) :-
@@ -110,7 +114,7 @@ recover_stamina(Team, Role) :-
 % New fallback — player is active, no recovery
 recover_stamina(Team, Role) :-
     \+ is_resting(Team, Role),
-    player(Team, Role, _, stamina(S)),
+    player(Team, Role, _, stamina(_)),
     format('~w ~w is active — no stamina recovery~n', [Team, Role]).
 
 % Find next available sub number for this team+role
@@ -122,8 +126,9 @@ sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
 
-occupied(X,Y) :-
-    player(_,_,position(X,Y),_).
+occupied(X,Y,Team,Role) :-
+    player(OtherTeam, OtherRole, position(X,Y), _),
+    (OtherTeam \= Team ; OtherRole \= Role).
 
 % 1. Move a player towards the ball (If they have stamina > 0)
 move_towards_ball(Team, Role) :-
@@ -138,7 +143,6 @@ move_towards_ball(Team, Role) :-
     
     NewX is X1 + DX, 
     NewY is Y1 + DY, 
-    NewS is S - 1, % Deduct stamina
 
     % Zone check — enforces boundaries for ALL roles
     (   within_zone(Team, Role, NewX, NewY),
@@ -157,7 +161,6 @@ move_towards_ball(Team, Role) :-
     player(Team, Role, _, stamina(0)),
     format('~w ~w is too tired to move!~n', [Team, Role]).
     
-
 
     
 %-----------------------------------------KICK ZONE------------------------------------------------
@@ -192,10 +195,13 @@ kick_ball(Team, Role) :-
     random_between(-1,1,RX),
     random_between(-1,1,RY),
     
-    NewBallX is X2 + DX,
-    NewBallY is Y2 + DY
-    retract(ball(positi * Power + RXon(X2, Y2))),
-    assertz(ball(positi * Power + RYo
+    % NewBallX is X2 + DX,
+    % NewBallY is Y2 + DY
+    % retract(ball(positi * Power + RXon(X2, Y2))),
+    % assertz(ball(positi * Power + RYo))
+
+    TempX is X2 + (DX * Power) + RX,
+    TempY is Y2 + (DY * Power) + RY,
 
     field(size(MaxX,MaxY)),
     NewBallX is max(0,min(MaxX,TempX)),
@@ -230,20 +236,42 @@ catch_ball(Team, Role) :-
 
 % Simulate one round of the game
 simulate_round :-
-    % 1. Kicking attempts
+
+    % 1. Check goal from previous kick_ball
+    check_goal,
+
+    % 2. Kicking attempts
     (kick_ball(team1, forward) ; kick_ball(team2, forward) ; true),
     
-    % 2. Movement
-    move_towards_ball(team1, forward),
-    move_towards_ball(team1, defender),
-    move_towards_ball(team2, forward),
-    move_towards_ball(team2, defender),
+    % 3. Movement
+    move_towards_ball(team1, goalkeeper),
+    move_towards_ball(team1, forward1),
+    move_towards_ball(team1, forward2),
+    move_towards_ball(team1, defender1),
+    move_towards_ball(team1, defender2),
+    move_towards_ball(team2, goalkeeper),
+    move_towards_ball(team2, forward1),
+    move_towards_ball(team2, forward2),
+    move_towards_ball(team2, defender1),
+    move_towards_ball(team2, defender2),
     
-    % 3. Goalkeeper catches
+    % 4. Goalkeeper catches
     (catch_ball(team1, goalkeeper) ; true),
     (catch_ball(team2, goalkeeper) ; true),
+
+    % 5. stamina recovery 
+    recover_stamina(team1, goalkeeper),
+    recover_stamina(team1, defender1),
+    recover_stamina(team1, defender2),
+    recover_stamina(team1, forward1),
+    recover_stamina(team1, forward2),
+    recover_stamina(team2, goalkeeper),
+    recover_stamina(team2, defender1),
+    recover_stamina(team2, defender2),
+    recover_stamina(team2, forward1),
+    recover_stamina(team2, forward2),
     
-    % 4. Report ball status
+    % 6. Report ball status
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
 
@@ -255,5 +283,4 @@ run_simulation(N) :-
     N > 0,
     simulate_round,
     NextN is N - 1,
-    run_simulation(NextN).    NextN is N - 1,
     run_simulation(NextN).
