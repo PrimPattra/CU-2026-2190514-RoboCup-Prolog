@@ -5,6 +5,8 @@
 % make them dynamic
 :- dynamic ball/1.
 :- dynamic player/4.
+:- dynamic zone/6.
+:- dynamic team_role/2.
 
 % --- STATIC ENVIRONMENT SETUP ---
 
@@ -14,17 +16,20 @@ field(size(100, 70)).
 % Define the ball initial position
 ball(position(50, 35)).
 
+team_role(team1, attack).
+team_role(team2, defend).
+
 % Define zone
-zone(team1, goalkeeper, 0, 15, 15, 55).
-zone(team1, forward1, 40, 100, 0, 70). 
-zone(team1, forward2, 40, 100, 0, 70). 
+% zone(team1, goalkeeper, 0, 5, 30, 40).
+zone(team1, forward1, 25, 100, 0, 70). 
+zone(team1, forward2, 25, 100, 0, 70). 
 zone(team1, defender1, 0, 70, 0, 70).
 zone(team1, defender2, 0, 70, 0, 70).
 
 
-zone(team2, goalkeeper, 85, 100, 15, 55). 
-zone(team2, forward1, 0, 60, 0, 70). 
-zone(team2, forward2, 0, 60, 0, 70).
+% zone(team2, goalkeeper, 95, 100, 30, 40). 
+zone(team2, forward1, 0, 75, 0, 70). 
+zone(team2, forward2, 0, 75, 0, 70).
 zone(team2, defender1, 30, 100, 0, 70).
 zone(team2, defender2, 30, 100, 0, 70).
 
@@ -41,20 +46,20 @@ within_zone(Team, Role, X, Y) :-
     X >= MinX, X =< MaxX,
     Y >= MinY, Y =< MaxY.
 
-% --- TEAM 1 (Starting on the left side) ---
-player(team1, goalkeeper, position(5, 25), stamina(100)).
-player(team1, defender1, position(25, 25), stamina(100)).
-player(team1, defender2, position(25, 25), stamina(100)).
-player(team1, forward1, position(45, 25), stamina(100)).
-player(team1, forward2, position(45, 25), stamina(100)).
+% --- TEAM 1 [ATTACK] (Starting on the left side) ---
+player(team1, goalkeeper, position(2, 35), stamina(100)).
+player(team1, defender1, position(24, 35), stamina(100)).
+player(team1, defender2, position(38, 22), stamina(100)).
+player(team1, forward1, position(38, 47), stamina(100)).
+player(team1, forward2, position(50, 35), stamina(100)).
 
 
-% --- TEAM 2 (Starting on the right side) ---
-player(team2, goalkeeper, position(95, 25), stamina(100)).
-player(team2, defender1, position(75, 25), stamina(100)).
-player(team2, defender2, position(75, 25), stamina(100)).
-player(team2, forward1, position(55, 25), stamina(100)).
-player(team2, forward2, position(55, 25), stamina(100)).
+% --- TEAM 2 [DEFEND] (Starting on the right side) ---
+player(team2, goalkeeper, position(98, 35), stamina(100)).
+player(team2, defender1, position(84, 47), stamina(100)).
+player(team2, defender2, position(84, 23), stamina(100)).
+player(team2, forward1, position(68, 47), stamina(100)).
+player(team2, forward2, position(68, 23), stamina(100)).
 
 
 % --- GOAL POSITIONS ---
@@ -73,21 +78,17 @@ ball_in_goal(Team) :-
     BY >= MinY,
     BY =< MaxY.
 
+% --- CHECK GOAL & SWAP ROLES ---
 check_goal :-
-    ball_in_goal(team1),
-    write('Team1 SCORES!'), nl,
+    ball_in_goal(Team),
+    format('===================================================~n'),
+    format('~w SCORES! Swapping Formations...~n', [Team]),
+    format('===================================================~n'),
     retract(ball(_)),
     assertz(ball(position(50,35))),
-    !.
-
-check_goal :-
-    ball_in_goal(team2),
-    write('Team2 SCORES!'), nl,
-    retract(ball(_)),
-    assertz(ball(position(50,35))),
+    swap_roles, % เรียกสลับ Role
     !.
 check_goal :- true.
-
 
 % --- Role-based Stamina Recovery ---
 recovery_rate(goalkeeper, 10).
@@ -146,7 +147,7 @@ move_towards_ball(Team, Role) :-
 
     % Zone check — enforces boundaries for ALL roles
     (   within_zone(Team, Role, NewX, NewY),
-        \+ occupied(NewX, NewY)
+        \+ occupied(NewX, NewY, Team, Role)
     ->  % New position is legal — move and deduct stamina
         NewS is S - 1,
         retract(player(Team, Role, position(X1, Y1), stamina(S))),
@@ -166,8 +167,10 @@ move_towards_ball(Team, Role) :-
 %-----------------------------------------KICK ZONE------------------------------------------------
 %----- KICK FACT --------
 % KICK POWER BY ROLE
-kick_power(forward, 6).
-kick_power(defender, 4).
+kick_power(forward1, 6).
+kick_power(forward2, 6).
+kick_power(defender1, 4).
+kick_power(defender2, 4).
 kick_power(goalkeeper, 8).
 
 % --- KICKING LOGIC ---
@@ -181,10 +184,10 @@ kick_ball(Team, Role) :-
     abs(X1 - X2) =< 10, 
     abs(Y1 - Y2) =< 10,
     
-    goal_area(Team, MinX, MaxX, MinY, MaxY),
+    goal_area(Team, MinX, GoalMaxX, MinY, GoalMaxY), % เปลี่ยนชื่อตัวแปรกันชน
     
-    GoalX is (MinX + MaxX) // 2,  % center X of goal box
-    GoalY is (MinY + MaxY) // 2,  % center Y of goal box
+    GoalX is (MinX + GoalMaxX) // 2,  % center X of goal box
+    GoalY is (MinY + GoalMaxY) // 2,  % center Y of goal box
     XDiff is GoalX - X2,
     YDiff is GoalY - Y2,
     sign(XDiff, DX),
@@ -194,18 +197,13 @@ kick_ball(Team, Role) :-
     
     random_between(-1,1,RX),
     random_between(-1,1,RY),
-    
-    % NewBallX is X2 + DX,
-    % NewBallY is Y2 + DY
-    % retract(ball(positi * Power + RXon(X2, Y2))),
-    % assertz(ball(positi * Power + RYo))
 
     TempX is X2 + (DX * Power) + RX,
     TempY is Y2 + (DY * Power) + RY,
 
-    field(size(MaxX,MaxY)),
-    NewBallX is max(0,min(MaxX,TempX)),
-    NewBallY is max(0,min(MaxY,TempY)),
+    field(size(FieldW, FieldH)),
+    NewBallX is max(0,min(FieldW,TempX)),
+    NewBallY is max(0,min(FieldH,TempY)),
 
     retract(ball(position(X2,Y2))),
     assertz(ball(position(NewBallX,NewBallY))),
@@ -214,23 +212,21 @@ kick_ball(Team, Role) :-
     
 
 % --- GOALKEEPER LOGIC ---
-
 % Goalkeeper catches the ball if close enough
 catch_ball(Team, Role) :-
-    player(Team, Role, position(X, Y), stamina(_)),
+    player(Team, Role, position(X, Y), stamina(S)),
     Role = goalkeeper,
     ball(position(BX, BY)),
-    
+
     % Check if within 2 units
     abs(X - BX) =< 2,
     abs(Y - BY) =< 2,
-    
+
     % Catch and reset to center
     retract(ball(position(BX, BY))),
     assertz(ball(position(50, 25))),
-    
-    format('~w ~w catches the ball at (~w, ~w) and resets it!~n', [Team, Role, X, Y]).
 
+    format('~w ~w catches the ball at (~w, ~w) and resets it!~n', [Team, Role, X, Y]).
 
 % --- MAIN GAME LOOP ---
 
@@ -241,7 +237,8 @@ simulate_round :-
     check_goal,
 
     % 2. Kicking attempts
-    (kick_ball(team1, forward) ; kick_ball(team2, forward) ; true),
+    (kick_ball(team1, forward1) ; kick_ball(team1, forward2) ; 
+     kick_ball(team2, forward1) ; kick_ball(team2, forward2) ; true),
     
     % 3. Movement
     move_towards_ball(team1, goalkeeper),
@@ -284,3 +281,77 @@ run_simulation(N) :-
     simulate_round,
     NextN is N - 1,
     run_simulation(NextN).
+
+% ==========================================
+% DYNAMIC FORMATION SYSTEM
+% ==========================================
+
+% สลับบทบาท Attack <-> Defend
+swap_roles :-
+    team_role(team1, Role1),
+    team_role(team2, Role2),
+    retractall(team_role(_, _)),
+    assertz(team_role(team1, Role2)),
+    assertz(team_role(team2, Role1)),
+    apply_formations.
+
+% โหลดแผนการยืนและ Zone ตาม Role ปัจจุบัน
+apply_formations :-
+    retractall(player(_, _, _, _)),
+    retractall(zone(_, _, _, _, _, _)),
+    team_role(team1, Role1), setup_team1(Role1),
+    team_role(team2, Role2), setup_team2(Role2).
+
+% ---------------------------------------------------
+% TEAM 1 (เล่นฝั่งซ้ายเสมอ)
+% ---------------------------------------------------
+setup_team1(attack) :-
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(24, 35), stamina(100))),
+    assertz(player(team1, defender2, position(38, 22), stamina(100))),
+    assertz(player(team1, forward1, position(38, 47), stamina(100))),
+    assertz(player(team1, forward2, position(50, 35), stamina(100))),
+    assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
+    assertz(zone(team1, defender1, 0, 70, 0, 70)),
+    assertz(zone(team1, defender2, 0, 70, 0, 70)),
+    assertz(zone(team1, forward1, 25, 100, 0, 70)),
+    assertz(zone(team1, forward2, 25, 100, 0, 70)).
+
+setup_team1(defend) :-
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(16, 47), stamina(100))),
+    assertz(player(team1, defender2, position(16, 23), stamina(100))),
+    assertz(player(team1, forward1, position(32, 47), stamina(100))),
+    assertz(player(team1, forward2, position(32, 23), stamina(100))),
+    assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
+    assertz(zone(team1, defender1, 0, 50, 0, 70)),
+    assertz(zone(team1, defender2, 0, 50, 0, 70)),
+    assertz(zone(team1, forward1, 10, 60, 0, 70)),
+    assertz(zone(team1, forward2, 10, 60, 0, 70)).
+
+% ---------------------------------------------------
+% TEAM 2 (เล่นฝั่งขวาเสมอ)
+% ---------------------------------------------------
+setup_team2(defend) :-
+    assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
+    assertz(player(team2, defender1, position(84, 47), stamina(100))),
+    assertz(player(team2, defender2, position(84, 23), stamina(100))),
+    assertz(player(team2, forward1, position(68, 47), stamina(100))),
+    assertz(player(team2, forward2, position(68, 23), stamina(100))),
+    assertz(zone(team2, goalkeeper, 80, 100, 0, 70)),
+    assertz(zone(team2, defender1, 30, 100, 0, 70)),
+    assertz(zone(team2, defender2, 30, 100, 0, 70)),
+    assertz(zone(team2, forward1, 0, 75, 0, 70)),
+    assertz(zone(team2, forward2, 0, 75, 0, 70)).
+
+setup_team2(attack) :-
+    assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
+    assertz(player(team2, defender1, position(76, 35), stamina(100))),
+    assertz(player(team2, defender2, position(62, 22), stamina(100))),
+    assertz(player(team2, forward1, position(62, 47), stamina(100))),
+    assertz(player(team2, forward2, position(50, 35), stamina(100))),
+    assertz(zone(team2, goalkeeper, 80, 100, 0, 70)),
+    assertz(zone(team2, defender1, 30, 100, 0, 70)),
+    assertz(zone(team2, defender2, 30, 100, 0, 70)),
+    assertz(zone(team2, forward1, 0, 75, 0, 70)),
+    assertz(zone(team2, forward2, 0, 75, 0, 70)).
