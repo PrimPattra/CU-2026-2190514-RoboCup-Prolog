@@ -296,21 +296,41 @@ swap_roles :-
     apply_formations.
 
 % โหลดแผนการยืนและ Zone ตาม Role ปัจจุบัน
+%apply_formations :-
+%    retractall(player(_, _, _, _)),
+%    retractall(zone(_, _, _, _, _, _)),
+%    team_role(team1, Role1), setup_team1(Role1),
+%    team_role(team2, Role2), setup_team2(Role2).
+
 apply_formations :-
+    findall(stamina_data(Team, Role, S), player(Team, Role, _, stamina(S)), OldStamina),
     retractall(player(_, _, _, _)),
     retractall(zone(_, _, _, _, _, _)),
+
     team_role(team1, Role1), setup_team1(Role1),
-    team_role(team2, Role2), setup_team2(Role2).
+    team_role(team2, Role2), setup_team2(Role2),
+
+    restore_and_boost_stamina(OldStamina).
+
+restore_and_boost_stamina([]).
+restore_and_boost_stamina([stamina_data(Team, Role, OldS) | Rest]) :-
+    NewS is min(100, OldS + 10), % บวก 10 แต่ไม่เกิน 100
+
+    retract(player(Team, Role, Pos, _)), 
+    assertz(player(Team, Role, Pos, stamina(NewS))),
+    format('~w ~w recovers +10 stamina (Now: ~w) after goal!~n', [Team, Role, NewS]),
+    restore_and_boost_stamina(Rest).
 
 % ---------------------------------------------------
 % TEAM 1 (เล่นฝั่งซ้ายเสมอ)
 % ---------------------------------------------------
 setup_team1(attack) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
-    assertz(player(team1, defender1, position(24, 35), stamina(100))),
-    assertz(player(team1, defender2, position(38, 22), stamina(100))),
-    assertz(player(team1, forward1, position(38, 47), stamina(100))),
-    assertz(player(team1, forward2, position(50, 35), stamina(100))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
+    assertz(player(team1, defender1, position(24, 35), stamina(0))),
+    assertz(player(team1, defender2, position(38, 22), stamina(0))),
+    assertz(player(team1, forward1, position(38, 47), stamina(0))),
+    assertz(player(team1, forward2, position(50, 35), stamina(0))),
+
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
     assertz(zone(team1, defender1, 0, 70, 0, 70)),
     assertz(zone(team1, defender2, 0, 70, 0, 70)),
@@ -318,11 +338,11 @@ setup_team1(attack) :-
     assertz(zone(team1, forward2, 25, 100, 0, 70)).
 
 setup_team1(defend) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
-    assertz(player(team1, defender1, position(16, 47), stamina(100))),
-    assertz(player(team1, defender2, position(16, 23), stamina(100))),
-    assertz(player(team1, forward1, position(32, 47), stamina(100))),
-    assertz(player(team1, forward2, position(32, 23), stamina(100))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
+    assertz(player(team1, defender1, position(16, 47), stamina(0))),
+    assertz(player(team1, defender2, position(16, 23), stamina(0))),
+    assertz(player(team1, forward1, position(32, 47), stamina(0))),
+    assertz(player(team1, forward2, position(32, 23), stamina(0))),
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
     assertz(zone(team1, defender1, 0, 50, 0, 70)),
     assertz(zone(team1, defender2, 0, 50, 0, 70)),
