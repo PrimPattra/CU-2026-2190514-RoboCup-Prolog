@@ -46,6 +46,8 @@ within_zone(Team, Role, X, Y) :-
     X >= MinX, X =< MaxX,
     Y >= MinY, Y =< MaxY.
 
+
+
 % --- TEAM 1 [ATTACK] (Starting on the left side) ---
 player(team1, goalkeeper, position(2, 35), stamina(100)).
 player(team1, defender1, position(24, 35), stamina(100)).
@@ -61,6 +63,44 @@ player(team2, defender2, position(84, 23), stamina(100)).
 player(team2, forward1, position(68, 47), stamina(100)).
 player(team2, forward2, position(68, 23), stamina(100)).
 
+% substitutions
+max_substitutions(2).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, position(X, Y), stamina(0)),
+    substitutions(Team, Count),
+    max_substitutions(Max),
+    Count < Max, !,
+    NewCount is Count + 1,
+    retract(player(Team, Role, position(X, Y), stamina(0))),
+    assertz(player(Team, Role, position(X, Y), stamina(100))),
+    retract(substitutions(Team, Count)),
+    assertz(substitutions(Team, NewCount)),
+    format('SUBSTITUTION: ~w ~w replaced (Subs: ~w/~w)~n',
+           [Team, Role, NewCount, Max]).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, _, stamina(0)),
+    substitutions(Team, Count),
+    max_substitutions(Max),
+    Count >= Max, !,
+    format('~w ~w exhausted — no subs left!~n', [Team, Role]).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, _, stamina(S)),
+    S > 0, !.
+
+check_substitutions :-
+    handle_substitution(team1, goalkeeper),
+    handle_substitution(team1, defender1),
+    handle_substitution(team1, defender2),
+    handle_substitution(team1, forward1),
+    handle_substitution(team1, forward2),
+    handle_substitution(team2, goalkeeper),
+    handle_substitution(team2, defender1),
+    handle_substitution(team2, defender2),
+    handle_substitution(team2, forward1),
+    handle_substitution(team2, forward2).
 
 % --- GOAL POSITIONS ---
 
