@@ -46,8 +46,6 @@ within_zone(Team, Role, X, Y) :-
     X >= MinX, X =< MaxX,
     Y >= MinY, Y =< MaxY.
 
-
-
 % --- TEAM 1 [ATTACK] (Starting on the left side) ---
 player(team1, goalkeeper, position(2, 35), stamina(100)).
 player(team1, defender1, position(24, 35), stamina(100)).
@@ -167,6 +165,34 @@ sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
 
+free(Team, Role, X, Y) :-
+    within_zone(Team, Role, X, Y),
+    \+ occupied(X, Y, Team, Role).
+
+% --------- TRY MOVE LOGIC -------------------
+% ลองเดินไปในทิศทางหลักที่อยากไปก่อน (ไปได้ทั้ง X และ Y)
+try_move(Team, Role, X, Y, DX, DY, NewX, NewY) :-
+    DX \= 0, DY \= 0, 
+    NX is X + DX,
+    NY is Y + DY,
+    free(Team, Role, NX, NY),
+    NewX = NX,
+    NewY = NY, !.
+
+% ถ้าทิศทางหลักไปไม่ได้ หรือเดินได้แค่แกนเดียว ให้ลองเดินเฉพาะแกน X
+try_move(Team, Role, X, Y, DX, _, NewX, NewY) :-
+    DX \= 0,
+    NX is X + DX, NY is Y,
+    free(Team, Role, NX, NY),
+    NewX = NX, NewY = NY, !.
+
+% ถ้าแกน X ก็ยังไปไม่ได้ ให้ลองเดินเฉพาะแกน Y
+try_move(Team, Role, X, Y, _, DY, NewX, NewY) :-
+    DY \= 0,
+    NX is X, NY is Y + DY,
+    free(Team, Role, NX, NY),
+    NewX = NX, NewY = NY, !.
+
 occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
@@ -182,19 +208,17 @@ move_towards_ball(Team, Role) :-
     sign(XDiff, DX), 
     sign(YDiff, DY), 
     
-    NewX is X1 + DX, 
-    NewY is Y1 + DY, 
+    % NewX is X1 + DX, 
+    % NewY is Y1 + DY, 
 
-    % Zone check — enforces boundaries for ALL roles
-    (   within_zone(Team, Role, NewX, NewY),
-        \+ occupied(NewX, NewY, Team, Role)
-    ->  % New position is legal — move and deduct stamina
+    (   try_move(Team, Role, X1, Y1, DX, DY, NewX, NewY)
+    ->  % เจอช่องที่เดินได้ (ไม่ชน ไม่ตกขอบ) — เดินเลย
         NewS is S - 1,
         retract(player(Team, Role, position(X1, Y1), stamina(S))),
         assertz(player(Team, Role, position(NewX, NewY), stamina(NewS))),
         format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS])
-    ;   % Outside allowed zone — player stays put
-        format('~w ~w stays at (~w, ~w) — zone boundary~n', [Team, Role, X1, Y1])
+    ;   % หมดหนทางจริงๆ (โดนล้อมทุกด้าน หรือติดขอบแล้วเบี่ยงไม่ได้)
+        format('~w ~w stays at (~w, ~w) — blocked or zone boundary~n', [Team, Role, X1, Y1])
     ).
    
 % 2. Fallback rule if stamina is 0 (Player stays still)
@@ -264,7 +288,7 @@ catch_ball(Team, Role) :-
 
     % Catch and reset to center
     retract(ball(position(BX, BY))),
-    assertz(ball(position(50, 25))),
+    assertz(ball(position(50, 35))),
 
     format('~w ~w catches the ball at (~w, ~w) and resets it!~n', [Team, Role, X, Y]).
 
