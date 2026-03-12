@@ -93,10 +93,49 @@ player(team1, forward1,   position(38, 22), stamina(100)).
 player(team1, forward2,   position(43, 48), stamina(100)).
 
 player(team2, goalkeeper, position(98, 35), stamina(100)).
-player(team2, defender1,  position(76, 18), stamina(100)).
-player(team2, defender2,  position(76, 52), stamina(100)).
-player(team2, forward1,   position(62, 22), stamina(100)).
-player(team2, forward2,   position(62, 48), stamina(100)).
+player(team2, defender1, position(84, 47), stamina(100)).
+player(team2, defender2, position(84, 23), stamina(100)).
+player(team2, forward1, position(68, 47), stamina(100)).
+player(team2, forward2, position(68, 23), stamina(100)).
+
+% substitutions
+max_substitutions(2).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, position(X, Y), stamina(0)),
+    substitutions(Team, Count),
+    max_substitutions(Max),
+    Count < Max, !,
+    NewCount is Count + 1,
+    retract(player(Team, Role, position(X, Y), stamina(0))),
+    assertz(player(Team, Role, position(X, Y), stamina(100))),
+    retract(substitutions(Team, Count)),
+    assertz(substitutions(Team, NewCount)),
+    format('SUBSTITUTION: ~w ~w replaced (Subs: ~w/~w)~n',
+           [Team, Role, NewCount, Max]).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, _, stamina(0)),
+    substitutions(Team, Count),
+    max_substitutions(Max),
+    Count >= Max, !,
+    format('~w ~w exhausted — no subs left!~n', [Team, Role]).
+
+handle_substitution(Team, Role) :-
+    player(Team, Role, _, stamina(S)),
+    S > 0, !.
+
+check_substitutions :-
+    handle_substitution(team1, goalkeeper),
+    handle_substitution(team1, defender1),
+    handle_substitution(team1, defender2),
+    handle_substitution(team1, forward1),
+    handle_substitution(team1, forward2),
+    handle_substitution(team2, goalkeeper),
+    handle_substitution(team2, defender1),
+    handle_substitution(team2, defender2),
+    handle_substitution(team2, forward1),
+    handle_substitution(team2, forward2).
 
 goal_area(team1, 98, 100, 30, 40).
 goal_area(team2,  0,   2, 30, 40).
@@ -237,26 +276,62 @@ recover_stamina(Team, Role) :-
 
 sign(X,  1) :- X > 0.
 sign(X, -1) :- X < 0.
-sign(X,  0) :- X =:= 0.
+sign(X, 0) :- X =:= 0.
 
-occupied(X, Y, Team, Role) :-
-    player(OtherTeam, OtherRole, position(X, Y), _),
-    \+ (OtherTeam = Team, OtherRole = Role).
+free(Team, Role, X, Y) :-
+    within_zone(Team, Role, X, Y),
+    \+ occupied(X, Y, Team, Role).
 
-distance(X1, Y1, X2, Y2, D) :-
-    DX is abs(X1 - X2),
-    DY is abs(Y1 - Y2),
-    D is max(DX, DY).
+% --------- TRY MOVE LOGIC -------------------
+% ลองเดินไปในทิศทางหลักที่อยากไปก่อน (ไปได้ทั้ง X และ Y)
+try_move(Team, Role, X, Y, DX, DY, NewX, NewY) :-
+    DX \= 0, DY \= 0, 
+    NX is X + DX,
+    NY is Y + DY,
+    free(Team, Role, NX, NY),
+    NewX = NX,
+    NewY = NY, !.
 
-nearest_teammate(Team, Role, TX, TY, NearRole) :-
-    player(Team, NearRole, position(NX, NY), _),
-    NearRole \= Role,
-    NearRole \= goalkeeper,
-    distance(TX, TY, NX, NY, D),
-    \+ (
-        player(Team, Other, position(OX, OY), _),
-        Other \= Role, Other \= goalkeeper, Other \= NearRole,
-        distance(TX, TY, OX, OY, D2), D2 < D
+% ถ้าทิศทางหลักไปไม่ได้ หรือเดินได้แค่แกนเดียว ให้ลองเดินเฉพาะแกน X
+try_move(Team, Role, X, Y, DX, _, NewX, NewY) :-
+    DX \= 0,
+    NX is X + DX, NY is Y,
+    free(Team, Role, NX, NY),
+    NewX = NX, NewY = NY, !.
+
+% ถ้าแกน X ก็ยังไปไม่ได้ ให้ลองเดินเฉพาะแกน Y
+try_move(Team, Role, X, Y, _, DY, NewX, NewY) :-
+    DY \= 0,
+    NX is X, NY is Y + DY,
+    free(Team, Role, NX, NY),
+    NewX = NX, NewY = NY, !.
+
+occupied(X,Y,Team,Role) :-
+    player(OtherTeam, OtherRole, position(X,Y), _),
+    (OtherTeam \= Team ; OtherRole \= Role).
+
+% 1. Move a player towards the ball (If they have stamina > 0)
+move_towards_ball(Team, Role) :-
+    player(Team, Role, position(X1, Y1), stamina(S)), 
+    S > 0, % Check stamina
+    ball(position(X2, Y2)),                           
+    
+    XDiff is X2 - X1, 
+    YDiff is Y2 - Y1, 
+    sign(XDiff, DX), 
+    sign(YDiff, DY), 
+    
+    % NewX is X1 + DX, 
+    % NewY is Y1 + DY, 
+
+    (   try_move(Team, Role, X1, Y1, DX, DY, NewX, NewY)
+    ->  % เจอช่องที่เดินได้ (ไม่ชน ไม่ตกขอบ) — เดินเลย
+        NewS is S - 1,
+        retract(player(Team, Role, position(X1, Y1), stamina(S))),
+        assertz(player(Team, Role, position(NewX, NewY), stamina(NewS))),
+        format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS])
+    ;   % หมดหนทางจริงๆ (โดนล้อมทุกด้าน หรือติดขอบแล้วเบี่ยงไม่ได้)
+        format('~w ~w stays at (~w, ~w) — blocked or zone boundary~n', [Team, Role, X1, Y1])
     ).
 
 try_move(Team, Role, X1, Y1, S, TX, TY) :-
@@ -314,20 +389,7 @@ catch_ball(Team) :-
     ball(position(BX, BY)),
     distance(GX, GY, BX, BY, D), D =< 3,
     retract(ball(position(BX, BY))),
-    assertz(ball(position(GX, GY))),
-    assertz(goalkeeper_has_ball(Team)),
-    format('  ~w GK CATCHES ball at (~w,~w)!~n', [Team, GX, GY]).
-
-goalkeeper_distribute(Team) :-
-    goalkeeper_has_ball(Team), !,
-    player(Team, goalkeeper, position(GX, GY), _),
-    nearest_teammate(Team, goalkeeper, GX, GY, TargetRole),
-    player(Team, TargetRole, position(TX, TY), _),
-    retract(ball(position(GX, GY))),
-    assertz(ball(position(TX, TY))),
-    retract(goalkeeper_has_ball(Team)),
-    format('  ~w GK DISTRIBUTES to ~w at (~w,~w)~n', [Team, TargetRole, TX, TY]).
-goalkeeper_distribute(_).
+    assertz(ball(position(50, 35))),
 
 
 % ==========================================
