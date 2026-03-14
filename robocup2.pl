@@ -1,3 +1,4 @@
+:- use_module(library(random)).
 % ==========================================
 % ELEMENTARY ROBOCUP SIMULATION IN PROLOG
 % ==========================================
@@ -7,6 +8,10 @@
 :- dynamic player/4.
 :- dynamic zone/6.
 :- dynamic team_role/2.
+:- dynamic substitutions/2.
+
+substitutions(team1, 0).
+substitutions(team2, 0).
 
 % --- STATIC ENVIRONMENT SETUP ---
 
@@ -197,6 +202,40 @@ occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
 
+
+% --- GOALKEEPER SPECIFIC MOVEMENT (Y-Axis Only) ---
+goalkeeper_track_ball(Team) :-
+    player(Team, goalkeeper, position(X, Y), stamina(S)),
+    S > 0,
+    ball(position(_, BY)), % ดึงมาแค่ตำแหน่ง Y ของลูกบอล
+    
+    YDiff is BY - Y,
+    
+    ( YDiff =:= 0 -> 
+        % ถ้าตำแหน่ง Y ตรงกับบอลแล้ว ก็ยืนรอรับบอลที่เดิม (ไม่เสีย Stamina)
+        format('~w goalkeeper is perfectly aligned with the ball at (~w, ~w)~n', [Team, X, Y])
+    ; 
+        % ถ้ายังไม่ตรง ให้สไลด์ขึ้นหรือลง (หาทิศทาง DY)
+        sign(YDiff, DY),
+        NewY is Y + DY,
+        
+        (   free(Team, goalkeeper, X, NewY)
+        ->  % ทางสะดวก ขยับตามแกน Y ได้เลย (แกน X อยู่ที่เดิม)
+            NewS is S - 1,
+            retract(player(Team, goalkeeper, position(X, Y), stamina(S))),
+            assertz(player(Team, goalkeeper, position(X, NewY), stamina(NewS))),
+            format('~w goalkeeper slides to (~w, ~w) to guard the goal (Stamina: ~w)~n', [Team, X, NewY, NewS])
+        ;   % ถ้าติดขอบ Zone หรือมีคนบัง ก็ยืนที่เดิม
+            format('~w goalkeeper holds position at (~w, ~w)~n', [Team, X, Y])
+        )
+    ).
+
+% กรณี Stamina หมด
+goalkeeper_track_ball(Team) :-
+    player(Team, goalkeeper, _, stamina(0)),
+    format('~w goalkeeper is too tired to move!~n', [Team]).
+
+
 % 1. Move a player towards the ball (If they have stamina > 0)
 move_towards_ball(Team, Role) :-
     player(Team, Role, position(X1, Y1), stamina(S)), 
@@ -241,12 +280,13 @@ kick_power(goalkeeper, 8).
 
 % Kick the ball towards the target goal
 kick_ball(Team, Role) :-
-    player(Team, Role, position(X1, Y1), stamina(_)),
+    player(Team, Role, position(X1, Y1), stamina(S)),
+    S > 0,
     ball(position(X2, Y2)),
     
-    % Check if within 10 units
-    abs(X1 - X2) =< 10, 
-    abs(Y1 - Y2) =< 10,
+    % Check if within 5 units
+    abs(X1 - X2) =< 5, 
+    abs(Y1 - Y2) =< 5,
     
     goal_area(Team, MinX, GoalMaxX, MinY, GoalMaxY), % เปลี่ยนชื่อตัวแปรกันชน
     
@@ -271,6 +311,11 @@ kick_ball(Team, Role) :-
 
     retract(ball(position(X2,Y2))),
     assertz(ball(position(NewBallX,NewBallY))),
+
+    NewS is max(0, S - 2),
+    retract(player(Team, Role, position(X1, Y1), stamina(S))),
+    assertz(player(Team, Role, position(X1, Y1), stamina(NewS))),
+
     format('~w ~w kicks the ball to (~w, ~w)~n', [Team, Role, NewBallX, NewBallY]).
 
     
@@ -290,8 +335,18 @@ catch_ball(Team, Role) :-
     retract(ball(position(BX, BY))),
     assertz(ball(position(50, 35))),
 
-    format('~w ~w catches the ball at (~w, ~w) and resets it!~n', [Team, Role, X, Y]).
+    format('===================================================~n'),
+    format('~w ~w catches the ball at (~w, ~w)!~n', [Team, Role, X, Y]),
+    format('RESETTING FIELD FORMATIONS...~n'),
+    format('===================================================~n'),
+    
+    % พาทุกคนกลับไปยืนตำแหน่งตามฟอร์เมชันเดิม และฟื้นฟู Stamina
+    apply_formations,
+    !.
 
+% --- MAIN GAME LOOP ---
+
+% Simulate one round of the game
 % --- MAIN GAME LOOP ---
 
 % Simulate one round of the game
@@ -301,8 +356,12 @@ simulate_round :-
     check_goal,
 
     % 2. Kicking attempts
-    (kick_ball(team1, forward1) ; kick_ball(team1, forward2) ; 
-     kick_ball(team2, forward1) ; kick_ball(team2, forward2) ; true),
+    ( once((kick_ball(team1, forward1) ; kick_ball(team1, forward2) ; 
+            kick_ball(team2, forward1) ; kick_ball(team2, forward2) ;
+            kick_ball(team1, defender1) ; kick_ball(team1, defender2) ;
+            kick_ball(team2, defender1) ; kick_ball(team2, defender2)
+        ));   
+    true),
     
     % 3. Movement
     move_towards_ball(team1, goalkeeper),
@@ -335,6 +394,70 @@ simulate_round :-
     % 6. Report ball status
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
+
+    /*
+    format('~n--- STAGE 1: GOAL CHECK ---~n'),
+    % 1. Check goal from previous round
+    check_goal,
+
+    format('--- STAGE 2: KICKING ---~n'),
+    % 2. Kicking attempts (ทุกคนมีสิทธิ์เตะถ้าบอลมาตกใกล้ตัว)
+    (kick_ball(team1, forward1)  ; true),
+    (kick_ball(team1, forward2)  ; true),
+    (kick_ball(team1, defender1) ; true),
+    (kick_ball(team1, defender2) ; true),
+    (kick_ball(team1, goalkeeper); true),
+
+    (kick_ball(team2, forward1)  ; true),
+    (kick_ball(team2, forward2)  ; true),
+    (kick_ball(team2, defender1) ; true),
+    (kick_ball(team2, defender2) ; true),
+    (kick_ball(team2, goalkeeper); true),
+    
+    format('--- STAGE 3: MOVEMENT ---~n'),
+    % 3. Movement
+    % Goalkeeper ขยับแค่แกน Y หน้าประตูตัวเอง
+    goalkeeper_track_ball(team1),
+    goalkeeper_track_ball(team2),
+    
+    % ตำแหน่งอื่นๆ วิ่งเข้าหาบอล
+    move_towards_ball(team1, forward1),
+    move_towards_ball(team1, forward2),
+    move_towards_ball(team1, defender1),
+    move_towards_ball(team1, defender2),
+    
+    move_towards_ball(team2, forward1),
+    move_towards_ball(team2, forward2),
+    move_towards_ball(team2, defender1),
+    move_towards_ball(team2, defender2),
+    
+    format('--- STAGE 4: GOALKEEPER CATCH ---~n'),
+    % 4. Goalkeeper catches (เช็คว่าบอลลอยมาเข้ามือไหม)
+    (catch_ball(team1, goalkeeper) ; true),
+    (catch_ball(team2, goalkeeper) ; true),
+
+    format('--- STAGE 5: STAMINA & SUBS ---~n'),
+    % 5. Stamina recovery (ฟื้นฟู Stamina สำหรับคนที่ไม่ได้ขยับตัว)
+    recover_stamina(team1, goalkeeper),
+    recover_stamina(team1, defender1),
+    recover_stamina(team1, defender2),
+    recover_stamina(team1, forward1),
+    recover_stamina(team1, forward2),
+
+    recover_stamina(team2, goalkeeper),
+    recover_stamina(team2, defender1),
+    recover_stamina(team2, defender2),
+    recover_stamina(team2, forward1),
+    recover_stamina(team2, forward2),
+    
+    % 6. Substitutions (เปลี่ยนตัวผู้เล่นที่ Stamina เป็น 0)
+    check_substitutions,
+    
+    format('--- STAGE 6: REPORT ---~n'),
+    % 7. Report ball status
+    ball(position(BX, BY)),
+    format('Ball is now at (~w, ~w)~n', [BX, BY]).
+    */
 
 % Base case to stop the simulation
 run_simulation(0). 
