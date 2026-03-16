@@ -42,7 +42,7 @@ zone(team2, defender2, 30, 100, 0, 70).
 is_resting(Team, Role) :-
     player(Team, Role, position(X, Y), _),
     ball(position(BX, BY)),
-    abs(X - BX) > 20,
+    abs(X - BX) > 20;
     abs(Y - BY) > 20.
 
 % Succeeds -position is within the allowed zone 
