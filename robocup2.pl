@@ -219,7 +219,7 @@ goalkeeper_track_ball(Team) :-
         sign(YDiff, DY),
         NewY is Y + DY,
         
-        (   free(Team, goalkeeper, X, NewY)
+        (try_move(Team, goalkeeper, X, Y, 0, DY, NewX, NewY)
         ->  % ทางสะดวก ขยับตามแกน Y ได้เลย (แกน X อยู่ที่เดิม)
             NewS is S - 1,
             retract(player(Team, goalkeeper, position(X, Y), stamina(S))),
@@ -251,7 +251,7 @@ move_towards_ball(Team, Role) :-
     % NewY is Y1 + DY, 
 
     (   try_move(Team, Role, X1, Y1, DX, DY, NewX, NewY)
-    ->  % เจอช่องที่เดินได้ (ไม่ชน ไม่ตกขอบ) — เดินเลย
+    ->  % เจอช่องที่เดินได้ (ไชน ไม่ตกขอบ) — เดินเลย
         NewS is S - 1,
         retract(player(Team, Role, position(X1, Y1), stamina(S))),
         assertz(player(Team, Role, position(NewX, NewY), stamina(NewS))),
@@ -364,16 +364,17 @@ simulate_round :-
     true),
     
     % 3. Movement
-    move_towards_ball(team1, goalkeeper),
+    
     move_towards_ball(team1, forward1),
     move_towards_ball(team1, forward2),
     move_towards_ball(team1, defender1),
     move_towards_ball(team1, defender2),
-    move_towards_ball(team2, goalkeeper),
+    goalkeeper_track_ball(team1),
     move_towards_ball(team2, forward1),
     move_towards_ball(team2, forward2),
     move_towards_ball(team2, defender1),
     move_towards_ball(team2, defender2),
+    goalkeeper_track_ball(team2),
     
     % 4. Goalkeeper catches
     (catch_ball(team1, goalkeeper) ; true),
@@ -391,6 +392,8 @@ simulate_round :-
     recover_stamina(team2, forward1),
     recover_stamina(team2, forward2),
     
+    check_substitutions,
+
     % 6. Report ball status
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
