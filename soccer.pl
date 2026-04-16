@@ -19,7 +19,7 @@ player(team1, defender2, position(38, 22), stamina(100)).
 player(team1, forward1, position(38, 47), stamina(100)).
 player(team1, forward2, position(50, 35), stamina(100)).
 
-% Team2 players start on the right sid
+% Team2 players start on the right side
 player(team2, goalkeeper, position(98, 35), stamina(100)).
 player(team2, defender1, position(84, 47), stamina(100)).
 player(team2, defender2, position(84, 23), stamina(100)).

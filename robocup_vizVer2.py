@@ -50,7 +50,7 @@ C_S_HI         = (75,  215,  95)
 C_S_MID        = (240, 175,  40)
 C_S_LOW        = (220,  55,  55)
 
-# Sizes  — smaller circle
+# Sizes  — smaller circles
 PLAYER_R = 9
 GK_R     = 11
 BALL_R   = 7
