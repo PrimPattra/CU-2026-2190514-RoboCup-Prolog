@@ -12,38 +12,10 @@
 team_role(team1, attack).
 team_role(team2, defend).
 
-% Team1 players start on the left side
-player(team1, goalkeeper, position(2, 35), stamina(100)).
-player(team1, defender1, position(24, 35), stamina(100)).
-player(team1, defender2, position(38, 22), stamina(100)).
-player(team1, forward1, position(38, 47), stamina(100)).
-player(team1, forward2, position(50, 35), stamina(100)).
-
-% Team2 players start on the right side
-player(team2, goalkeeper, position(98, 35), stamina(100)).
-player(team2, defender1, position(84, 47), stamina(100)).
-player(team2, defender2, position(84, 23), stamina(100)).
-player(team2, forward1, position(68, 47), stamina(100)).
-player(team2, forward2, position(68, 23), stamina(100)).
-
 field(size(100, 70)). % Field dimension --> Width:100 Height: 70
-
 ball(position(50, 35)). % Ball is initially in the center of the field
 
 % ---------- 2. Zoneing ----------
-
-% Allowed areas according to the players role
-% Team 1
-zone(team1, forward1, 25, 100, 0, 70).
-zone(team1, forward2, 25, 100, 0, 70).
-zone(team1, defender1, 0, 70, 0, 70).
-zone(team1, defender2, 0, 70, 0, 70).
-% Team 2
-zone(team2, forward1, 0, 75, 0, 70).
-zone(team2, forward2, 0, 75, 0, 70).
-zone(team2, defender1, 30, 100, 0, 70).
-zone(team2, defender2, 30, 100, 0, 70).
-
 % True if position is within the allowed zone
 within_zone(Team, Role, X, Y) :-
     zone(Team, Role, MinX, MaxX, MinY, MaxY),
@@ -351,39 +323,39 @@ swap_roles :-
 % Team setups
 % Team1
 setup_team1(attack) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
-    assertz(player(team1, defender1, position(24, 35), stamina(0))),
-    assertz(player(team1, defender2, position(38, 22), stamina(0))),
-    assertz(player(team1, forward1, position(38, 47), stamina(0))),
-    assertz(player(team1, forward2, position(50, 35), stamina(0))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(24, 35), stamina(100))),
+    assertz(player(team1, defender2, position(38, 22), stamina(100))),
+    assertz(player(team1, forward1, position(38, 47), stamina(100))),
+    assertz(player(team1, forward2, position(50, 35), stamina(100))),
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
     assertz(zone(team1, defender1, 0, 70, 0, 70)),
     assertz(zone(team1, defender2, 0, 70, 0, 70)),
     assertz(zone(team1, forward1, 25, 100, 0, 70)),
     assertz(zone(team1, forward2, 25, 100, 0, 70)).
 setup_team1(defend) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
-    assertz(player(team1, defender1, position(16, 47), stamina(0))),
-    assertz(player(team1, defender2, position(16, 23), stamina(0))),
-    assertz(player(team1, forward1, position(32, 47), stamina(0))),
-    assertz(player(team1, forward2, position(32, 23), stamina(0))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(16, 47), stamina(100))),
+    assertz(player(team1, defender2, position(16, 23), stamina(100))),
+    assertz(player(team1, forward1, position(32, 47), stamina(100))),
+    assertz(player(team1, forward2, position(32, 23), stamina(100))),
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
     assertz(zone(team1, defender1, 0, 45, 0, 70)),
     assertz(zone(team1, defender2, 0, 45, 0, 70)),
-    assertz(zone(team1, forward1, 15, 65, 0, 70)),
-    assertz(zone(team1, forward2, 15, 65, 0, 70)).
+    assertz(zone(team1, forward1, 100, 25, 0, 70)),
+    assertz(zone(team1, forward2, 100, 25, 0, 70)).
 % Team2
 setup_team2(defend) :-
-    assertz(player(team2, goalkeeper, position(98, 35), stamina(0))),
-    assertz(player(team2, defender1, position(84, 47), stamina(0))),
-    assertz(player(team2, defender2, position(84, 23), stamina(0))),
-    assertz(player(team2, forward1, position(68, 47), stamina(0))),
-    assertz(player(team2, forward2, position(68, 23), stamina(0))),
+    assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
+    assertz(player(team2, defender1, position(84, 47), stamina(100))),
+    assertz(player(team2, defender2, position(84, 23), stamina(100))),
+    assertz(player(team2, forward1, position(68, 47), stamina(100))),
+    assertz(player(team2, forward2, position(68, 23), stamina(100))),
     assertz(zone(team2, goalkeeper, 80, 100, 0, 70)),
     assertz(zone(team2, defender1, 55, 100, 0, 70)),
     assertz(zone(team2, defender2, 55, 100, 0, 70)),
-    assertz(zone(team2, forward1, 35, 85, 0, 70)),
-    assertz(zone(team2, forward2, 35, 85, 0, 70)).
+    assertz(zone(team2, forward1, 0, 75, 0, 70)),
+    assertz(zone(team2, forward2, 0, 75, 0, 70)).
 setup_team2(attack) :-
     assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
     assertz(player(team2, defender1, position(76, 35), stamina(100))),
@@ -440,6 +412,15 @@ simulate_round :-
     % 6. Report ball status
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
+
+start(N) :-
+    format('===================================================~n'),
+    format('MATCH START: Initializing Formations...~n'),
+    format('===================================================~n'),
+    % 1. เสกนักเตะและโซนลงสนามก่อนเริ่มเกม
+    apply_formations, 
+    % 2. เริ่มรันลูปตามจำนวนรอบที่ระบุ
+    run_simulation(N).
 
 % Run Simulation
 % 1. Base case
