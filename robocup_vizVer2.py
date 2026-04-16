@@ -150,6 +150,10 @@ class PrologBridge:
                 self.pl = Prolog()
                 self.pl.consult(pl_path_prolog)
                 print(f"[OK] Successfully Loaded {pl_path_prolog}")
+                
+                list(self.pl.query("apply_formations"))
+                print("[OK] Formations applied. Players spawned successfully.")
+
             except Exception as e:
                 print(f"[ERROR] Prolog consult failed: {e}")
                 self.ok = False  # ถ้าโหลดไม่เข้า ให้ถอยกลับไป Demo
