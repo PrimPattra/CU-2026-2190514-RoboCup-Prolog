@@ -310,8 +310,8 @@ class Renderer:
 
             if side == "left":
                 gx, gy = self._lp(0, 30)
-                surf.blit(net, (gx - gw, gy))
-                pygame.draw.rect(surf, C_TEAM2, (gx-gw, gy, gw, gh), 3)
+                surf.blit(net, (gx, gy)) 
+                pygame.draw.rect(surf, C_TEAM2, (gx, gy, gw, gh), 3)
             else:
                 gx, gy = self._lp(97, 30)
                 surf.blit(net, (gx, gy))
@@ -412,7 +412,7 @@ class Renderer:
             lbl = self.f_m.render(
                 f"TEAM {'1' if team=='team1' else '2'}  "
                 f"[{roles.get(team,'?').upper()}]  "
-                f"SUBS {subs.get(team,0)}/2",
+                f"SUBS {subs.get(team,0)}/3",
                 True, col)
             self.screen.blit(lbl, (lx, 52))
 
