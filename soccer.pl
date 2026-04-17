@@ -30,7 +30,7 @@ within_zone(Team, Role, X, Y) :-
 
 % ---------- 3. Movements ----------
 
-% Helper fuction to normalise movement (1 step at a time)
+% Helper fuction to normalise movement (1 step at a time
 sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
