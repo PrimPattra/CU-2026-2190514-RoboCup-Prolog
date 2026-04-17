@@ -10,7 +10,7 @@ import os
 import math
 import random
 
-# ── Try to import pyswip ──────────────────────────────────────────────────────
+# ── Try to import pyswi ──────────────────────────────────────────────────────
 try:
     from pyswip import Prolog
     PYSWIP_AVAILABLE = True
@@ -75,6 +75,13 @@ def stamina_col(s):
     if s >= 30: return C_S_MID
     return C_S_LOW
 
+def nearest_player(bx, by, players):
+    best, best_d = None, float("inf")
+    for p in players:
+        d = (p["x"] - bx)**2 + (p["y"] - by)**2
+        if d < best_d:
+            best_d, best = d, p
+    return best
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  PARTICLES
@@ -115,6 +122,51 @@ class Particles:
         self.pool = [p for p in self.pool if p.life > 0]
         for p in self.pool:
             p.update(); p.draw(surf)
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  NOTIFICATIONS
+# ══════════════════════════════════════════════════════════════════════════════
+
+class Notification:
+    def __init__(self, text, color, duration_ms=1800):
+        self.text     = text
+        self.color    = color
+        self.start    = pygame.time.get_ticks()
+        self.duration = duration_ms
+
+    def life(self):
+        elapsed = pygame.time.get_ticks() - self.start
+        return max(0.0, 1.0 - elapsed / self.duration)
+
+
+class Notifications:
+    MAX = 4
+
+    def __init__(self):
+        self.items = []
+
+    def push(self, text, color):
+        self.items.append(Notification(text, color))
+        if len(self.items) > self.MAX:
+            self.items.pop(0)
+
+    def draw(self, surf, font):
+        self.items = [n for n in self.items if n.life() > 0]
+        x = WINDOW_W - 24
+        y = FIELD_MARGIN_T + 12
+        for n in self.items:
+            alpha = int(n.life() * 255)
+            lbl = font.render(n.text, True, n.color)
+            lbl.set_alpha(alpha)
+            pad_x, pad_y = 10, 5
+            w = lbl.get_width() + pad_x*2
+            h = lbl.get_height() + pad_y*2
+            bg = pygame.Surface((w, h), pygame.SRCALPHA)
+            bg.fill((0, 0, 0, int(alpha * 0.65)))
+            pygame.draw.rect(bg, (*n.color, alpha), (0, 0, w, h), 2)
+            surf.blit(bg,  (x - w, y))
+            surf.blit(lbl, (x - w + pad_x, y + pad_y))
+            y += h + 4
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -402,11 +454,9 @@ class Renderer:
         self.screen.blit(self.f_m.render(f"SPEED {fps}x",   True, C_DIM),  (28, 40))
 
         if paused:
-            self.screen.blit(self.f_m.render("[ PAUSED ]", True, (255,70,70)),
-                             (WINDOW_W-180, 14))
+            self.screen.blit(self.f_m.render("[ PAUSED ]", True, (255,70,70)),(WINDOW_W-180, 14))
         if demo:
-            self.screen.blit(self.f_s.render("DEMO MODE", True, (255,140,0)),
-                             (WINDOW_W-130, 42))
+            self.screen.blit(self.f_s.render("DEMO MODE", True, (255,140,0)),(WINDOW_W-130, 42))
 
         for team, col, lx in [("team1",C_TEAM1,310),("team2",C_TEAM2,WINDOW_W-540)]:
             lbl = self.f_m.render(
@@ -419,9 +469,12 @@ class Renderer:
         bot = pygame.Surface((WINDOW_W, 32), pygame.SRCALPHA)
         bot.fill((*C_PANEL, 210))
         self.screen.blit(bot, (0, WINDOW_H-32))
-        hl = self.f_s.render(
-            "SPACE=pause   UP/DOWN=speed   R=restart   Q=quit", True, C_DIM)
+        hl = self.f_s.render("SPACE=pause   UP/DOWN=speed   R=restart   Q=quit", True, C_DIM)
         self.screen.blit(hl, (WINDOW_W//2 - hl.get_width()//2, WINDOW_H-24))
+        # ---------------------------------------
+
+        self.screen.blit(self.f_m.render(f"ROUND {rnd:04d}", True, C_TEXT), (28, 14))
+        self.screen.blit(self.f_m.render(f"SPEED {fps}x",   True, C_DIM),  (28, 40))
 
     def draw_goal_banner(self, team, alpha):
         if alpha <= 0 or team is None: return
@@ -435,6 +488,51 @@ class Renderer:
         self.screen.blit(lbl, (WINDOW_W//2-lbl.get_width()//2,
                                 WINDOW_H//2-lbl.get_height()//2))
 
+    def draw_winner_banner(self, winner):
+        """Full-screen overlay showing the winning team. Stays visible permanently."""
+        # Dark overlay over entire screen
+        overlay = pygame.Surface((WINDOW_W, WINDOW_H), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 180))
+        self.screen.blit(overlay, (0, 0))
+
+        col = C_TEAM1 if winner == "team1" else C_TEAM2
+
+        # Winner card (centered box)
+        box_w, box_h = 600, 280
+        box_x = WINDOW_W // 2 - box_w // 2
+        box_y = WINDOW_H // 2 - box_h // 2
+
+        # Card background
+        card = pygame.Surface((box_w, box_h), pygame.SRCALPHA)
+        card.fill((*C_PANEL, 240))
+        self.screen.blit(card, (box_x, box_y))
+
+        # Gold accent border
+        pygame.draw.rect(self.screen, C_GOLD, (box_x, box_y, box_w, box_h), 4)
+
+        # "FULL TIME" label
+        ft = self.f_m.render("FULL TIME", True, C_DIM)
+        self.screen.blit(ft, (WINDOW_W // 2 - ft.get_width() // 2, box_y + 30))
+
+        # Trophy emoji + winner text
+        title = self.f_t.render(
+            f"{'TEAM 1' if winner == 'team1' else 'TEAM 2'}  WINS!",
+            True, col)
+        self.screen.blit(title,
+            (WINDOW_W // 2 - title.get_width() // 2, box_y + 75))
+
+        # Trophy icon (big)
+        trophy = self.f_t.render("*  CHAMPION  *", True, C_GOLD)
+        self.screen.blit(trophy,
+            (WINDOW_W // 2 - trophy.get_width() // 2, box_y + 135))
+
+        # Instructions
+        hint = self.f_m.render(
+            "Press  R  to restart    or    Q  to quit",
+            True, C_TEXT)
+        self.screen.blit(hint,
+            (WINDOW_W // 2 - hint.get_width() // 2, box_y + 210))
+
     def draw_legend(self):
         items = [(C_TEAM1,"Team 1"),(C_GK1,"Team 1 GK"),
                  (C_TEAM2,"Team 2"),(C_GK2,"Team 2 GK"),(C_BALL,"Ball")]
@@ -444,6 +542,26 @@ class Renderer:
             cx = x0 + j*185 + 8
             pygame.draw.circle(self.screen, col, (cx, y0+9), 7)
             self.screen.blit(self.f_s.render(txt, True, C_DIM), (cx+14, y0+2))
+    
+    def draw_score(self, score):
+        y0 = FIELD_MARGIN_T + FIELD_H + 12
+        cx = WINDOW_W // 2
+
+        # "SCORE" label
+        lbl = self.f_s.render("SCORE", True, C_DIM)
+        self.screen.blit(lbl, (cx - lbl.get_width()//2, y0))
+
+        # Team 1 score (gold) — dash — Team 2 score (blue)
+        s1   = self.f_b.render(str(score["team1"]), True, C_TEAM1)
+        dash = self.f_b.render(" - ",               True, C_TEXT)
+        s2   = self.f_b.render(str(score["team2"]), True, C_TEAM2)
+
+        total_w = s1.get_width() + dash.get_width() + s2.get_width()
+        x = cx - total_w // 2
+        y = y0 + 16
+        self.screen.blit(s1,   (x, y));                  x += s1.get_width()
+        self.screen.blit(dash, (x, y));                  x += dash.get_width()
+        self.screen.blit(s2,   (x, y))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -471,6 +589,14 @@ def main():
     ms_per_rnd = 1000 // fps
     last_step  = pygame.time.get_ticks()
 
+    score = {"team1": 0, "team2": 0}
+    just_scored = False   # guard to prevent double-counting
+    game_over = False          # <-- เพิ่ม
+    winner    = None           # <-- เพิ่ม
+    WIN_SCORE = 2
+
+    notifs = Notifications()
+     
     while True:
         clock.tick(60)
 
@@ -492,27 +618,59 @@ def main():
                     os.execv(sys.executable, ['python'] + sys.argv) 
 
         now = pygame.time.get_ticks()
-        if not paused and (now - last_step) >= ms_per_rnd:
+        if not paused and not game_over and (now - last_step) >= ms_per_rnd:
             last_step = now
             old_b = bridge.ball()
             bridge.step()
             rnd  += 1
             new_b = bridge.ball()
 
-            if abs(new_b[0]-old_b[0]) + abs(new_b[1]-old_b[1]) >= 3:
+            movement = abs(new_b[0]-old_b[0]) + abs(new_b[1]-old_b[1])
+
+            if movement >= 3:
                 ball_pulse = 1.0
                 sx, sy = to_screen(*new_b)
                 parts.burst(sx, sy, (255, 255, 180), 18)
+
+            # --- kick notification (only on meaningful movement) ---
+            if movement >= 5:
+                kicker = nearest_player(old_b[0], old_b[1], bridge.players())
+                if kicker:
+                    tnum = "1" if kicker["team"] == "team1" else "2"
+                    short = {"goalkeeper":"GK","defender1":"D1","defender2":"D2", "forward1":"F1","forward2":"F2"}.get(kicker["role"], "?")
+                    col = C_TEAM1 if kicker["team"] == "team1" else C_TEAM2
+                    notifs.push(f"KICK  -  Team {tnum} {short}", col)
 
             bx, by = new_b
             scored = None
             if bx >= 98 and 30 <= by <= 40:   scored = "team1"
             elif bx <= 2 and 30 <= by <= 40:  scored = "team2"
-            if scored:
+
+            if scored and not just_scored:
+                score[scored] += 1
                 goal_team  = scored
                 goal_alpha = 1.0
                 col = C_TEAM1 if scored == "team1" else C_TEAM2
                 parts.burst(*to_screen(*new_b), col, 100)
+                just_scored = True
+                tnum = "1" if scored == "team1" else "2"
+                notifs.push(f"GOAL!  Team {tnum} scores  -  ball reset", col)
+                print(f"[GOAL] {scored}  |  Score: "
+                    f"Team1 {score['team1']} - {score['team2']} Team2")
+
+                if score[scored] >= WIN_SCORE:
+                    game_over = True
+                    winner = scored
+                    # confetti ใหญ่ฉลอง
+                    for _ in range(3):
+                        parts.burst(WINDOW_W // 2, WINDOW_H // 2,
+                                    C_TEAM1 if winner == "team1" else C_TEAM2, 80)
+                        parts.burst(WINDOW_W // 2, WINDOW_H // 2, C_GOLD, 60)
+                    print(f"[GAME OVER] {winner} wins "
+                          f"{score['team1']}-{score['team2']}!")
+
+            elif not scored:
+                just_scored = False
 
         ball_pulse = max(0.0, ball_pulse - 0.04)
         goal_alpha = max(0.0, goal_alpha - 0.008)
@@ -528,6 +686,11 @@ def main():
         renderer.draw_hud(rnd, fps, bridge.roles(), bridge.subs(), paused, demo)
         renderer.draw_goal_banner(goal_team, goal_alpha)
         renderer.draw_legend()
+        renderer.draw_score(score)
+        notifs.draw(screen, renderer.f_s)
+
+        if game_over:
+            renderer.draw_winner_banner(winner)
 
         pygame.display.flip()
 
