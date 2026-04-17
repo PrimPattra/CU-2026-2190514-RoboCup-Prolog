@@ -327,7 +327,7 @@ substitutions(team1, 0).
 substitutions(team2, 0).
 
 % Each team has 2 substitute players
-max_substitutions(3).
+max_substitutions(2). %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 % Substitution logic
 % 1. When plyer is exhausted (stamina = 0)
@@ -369,7 +369,7 @@ check_substitutions :-
     handle_substitution(team2, forward1),
     handle_substitution(teaam2, forward2).
 
-% ---------- 7. Teams and Formation ----------
+% ---------- 7. Teams and Formatio ----------
 % Restoring stamina
 % 1. Base case
 restore_and_boost_stamina([]).
