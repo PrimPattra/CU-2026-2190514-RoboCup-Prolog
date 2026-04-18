@@ -9,6 +9,8 @@
 :- dynamic substitutions/2.
 :- dynamic score/2.
 :- dynamic game_over/0.
+:- dynamic last_ball/1.
+:- dynamic stuck_counter/1.
 
 % Initial team role
 team_role(team1, attack).
@@ -17,6 +19,9 @@ team_role(team2, defend).
 % Initial scores
 score(team1, 0).
 score(team2, 0).
+
+% Initial stuck counter
+stuck_counter(0).
 
 field(size(100, 70)). % Field dimension --> Width:100 Height: 70
 ball(position(50, 35)). % Ball is initially in the center of the field
@@ -29,8 +34,9 @@ within_zone(Team, Role, X, Y) :-
     Y >= MinY, Y =< MaxY.
 
 % ---------- 3. Movements ----------
+min_player_distance(4).
 
-% Helper fuction to normalise movement (1 step at a time
+% Helper fuction to normalise movement (1 step at a time)
 sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
@@ -40,10 +46,21 @@ occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
 
+% True if another player sits within min_player_distance of (X,Y)
+too_close(X, Y, Team, Role) :-
+    min_player_distance(D),
+    DSq is D * D,
+    player(Team, OtherRole, position(OX, OY), _),
+    OtherRole \= Role,  % same team different role
+    DX is OX - X,
+    DY is OY - Y,
+    DistSq is DX*DX + DY*DY,
+    DistSq < DSq.
+
 % Prevent players from overlapping
 free(Team, Role, X, Y) :-
     within_zone(Team, Role, X, Y),
-    \+ occupied(X, Y, Team, Role).
+    \+ too_close(X, Y, Team, Role).
 
 % Try move logic
 % 1. Try moving diagonally towards the ball
@@ -84,10 +101,11 @@ move_towards_ball(Team, Role) :-
         format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS]);
         % If at zone boundary or location is occupied, dont move
         format('~w ~w stays at (~w, ~w) — blocked or zone boundary~n', [Team, Role, X1, Y1])).
-% 2. When player is exhausted
+
+% 2. When player is exhausted, they stay still and wait to be substituted
 move_towards_ball(Team, Role) :-
     player(Team, Role, _, stamina(0)),
-    format('~w ~w is too tired to move!~n', [Team, Role]).
+    format('~w ~w is too tired to move — waiting for substitution~n', [Team, Role]).
 
 % Goalkeeper specific movements: can only move in Y direction
 % 1. When goalkeepers stamina > 0
@@ -294,32 +312,57 @@ recover_stamina(Team, Role) :-
     format('~w ~w is active — no stamina recovery~n', [Team, Role]).
 
 % ---------- เพิ่มในส่วน 5 หรือ 8 ----------
+count_active_outfielders(N) :-
+    findall(1,
+            (player(_, R, _, stamina(S)), R \= goalkeeper, S > 0),
+            L),
+    length(L, N).
 
-% ทุกคนที่เหลือในสนามหมดแรง (นับเฉพาะคนที่ยัง active ไม่ใช่ตัวสำรอง)
-all_field_exhausted :-
-    \+ (player(_, _, _, stamina(S)), S > 0).
+nobody_can_reach_ball :-
+    ball(position(BX, BY)),
+    \+ ( player(_, Role, position(PX, PY), stamina(S)),
+         S > 0, Role \= goalkeeper,
+         abs(PX - BX) =< 15, abs(PY - BY) =< 15 ).
 
-% Timeout: ฟื้นสตามินาให้ทุกคนเมื่อเกิด deadlock
+deadlock_detected :-
+    count_active_outfielders(N), N =< 2, !.
+deadlock_detected :-
+    nobody_can_reach_ball.
+
 timeout_recovery :-
-    all_field_exhausted, !,
+    deadlock_detected, !,
     format('===================================================~n'),
-    format('!!! REFEREE TIMEOUT - ALL PLAYERS EXHAUSTED !!!~n'),
+    format('!!! REFEREE TIMEOUT - DEADLOCK DETECTED !!!~n'),
     format('Water break. Everyone recovers to 40 stamina.~n'),
     format('===================================================~n'),
-    findall(pdata(T, R, Pos), player(T, R, Pos, _), Players),
-    retractall(player(_, _, _, _)),
-    restore_timeout(Players),
-    % รีเซ็ตบอลด้วย เพราะคงค้างอยู่ที่ไหนสักแห่ง
+    timeout_recovery_force,
     retractall(ball(_)),
     assertz(ball(position(50, 35))).
-timeout_recovery.  % กรณีปกติ ไม่ทำอะไร
+timeout_recovery.
 
-restore_timeout([]).
-restore_timeout([pdata(T, R, Pos) | Rest]) :-
-    assertz(player(T, R, Pos, stamina(40))),
-    format('~w ~w refreshed to 40 stamina~n', [T, R]),
-    restore_timeout(Rest).
+timeout_recovery_force :-
+    findall(pdata(T, R, Pos), player(T, R, Pos, _), Players),
+    retractall(player(_, _, _, _)),
+    restore_timeout(Players).
 
+check_ball_stuck :-
+    ball(position(BX, BY)),
+    ( last_ball(position(LBX, LBY)), BX =:= LBX, BY =:= LBY
+    -> retract(stuck_counter(C)),
+       NewC is C + 1,
+       assertz(stuck_counter(NewC)),
+       ( NewC >= 8 ->
+           format('!!! BALL STUCK FOR 8 ROUNDS - FORCING RESET !!!~n'),
+           retract(ball(_)), assertz(ball(position(50, 35))),
+           retractall(stuck_counter(_)), assertz(stuck_counter(0)),
+           retractall(last_ball(_)),
+           timeout_recovery_force
+       ;   true )
+    ;  retractall(last_ball(_)),
+       assertz(last_ball(position(BX, BY))),
+       retractall(stuck_counter(_)),
+       assertz(stuck_counter(0))
+    ).
 % ---------- 6. Substitutions ----------
 
 % Tracks how many substitutions each team has used
@@ -367,7 +410,7 @@ check_substitutions :-
     handle_substitution(team2, defender1),
     handle_substitution(team2, defender2),
     handle_substitution(team2, forward1),
-    handle_substitution(teaam2, forward2).
+    handle_substitution(team2, forward2).
 
 % ---------- 7. Teams and Formatio ----------
 % Restoring stamina
@@ -457,6 +500,7 @@ simulate_round :-
     % 1. Check goal from previous kick_ball
     check_goal,
     timeout_recovery,  % Check for timeout deadlock
+    check_ball_stuck,
     % 3. Movement
     format('===================================================~n'),
     format('Player Movements~n'),
