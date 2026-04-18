@@ -7,43 +7,21 @@
 :- dynamic zone/6.
 :- dynamic team_role/2.
 :- dynamic substitutions/2.
+:- dynamic score/2.
+:- dynamic game_over/0.
 
 % Initial team role
 team_role(team1, attack).
 team_role(team2, defend).
 
-% Team1 players start on the left side
-player(team1, goalkeeper, position(2, 35), stamina(100)).
-player(team1, defender1, position(24, 35), stamina(100)).
-player(team1, defender2, position(38, 22), stamina(100)).
-player(team1, forward1, position(38, 47), stamina(100)).
-player(team1, forward2, position(50, 35), stamina(100)).
-
-% Team2 players start on the right side
-player(team2, goalkeeper, position(98, 35), stamina(100)).
-player(team2, defender1, position(84, 47), stamina(100)).
-player(team2, defender2, position(84, 23), stamina(100)).
-player(team2, forward1, position(68, 47), stamina(100)).
-player(team2, forward2, position(68, 23), stamina(100)).
+% Initial scores
+score(team1, 0).
+score(team2, 0).
 
 field(size(100, 70)). % Field dimension --> Width:100 Height: 70
-
 ball(position(50, 35)). % Ball is initially in the center of the field
 
 % ---------- 2. Zoneing ----------
-
-% Allowed areas according to the player role
-% Team 1
-zone(team1, forward1, 25, 100, 0, 70).
-zone(team1, forward2, 25, 100, 0, 70).
-zone(team1, defender1, 0, 70, 0, 70).
-zone(team1, defender2, 0, 70, 0, 70).
-% Team 2
-zone(team2, forward1, 0, 75, 0, 70).
-zone(team2, forward2, 0, 75, 0, 70).
-zone(team2, defender1, 30, 100, 0, 70).
-zone(team2, defender2, 30, 100, 0, 70).
-
 % True if position is within the allowed zone
 within_zone(Team, Role, X, Y) :-
     zone(Team, Role, MinX, MaxX, MinY, MaxY),
@@ -51,6 +29,7 @@ within_zone(Team, Role, X, Y) :-
     Y >= MinY, Y =< MaxY.
 
 % ---------- 3. Movements ----------
+min_player_distance(4).
 
 % Helper fuction to normalise movement (1 step at a time)
 sign(X, 1) :- X > 0.
@@ -62,10 +41,21 @@ occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
 
+% True if another player sits within min_player_distance of (X,Y)
+too_close(X, Y, Team, Role) :-
+    min_player_distance(D),
+    DSq is D * D,
+    player(OtherTeam, OtherRole, position(OX, OY), _),
+    (OtherTeam \= Team ; OtherRole \= Role),
+    DX is OX - X,
+    DY is OY - Y,
+    DistSq is DX*DX + DY*DY,
+    DistSq < DSq.
+
 % Prevent players from overlapping
 free(Team, Role, X, Y) :-
     within_zone(Team, Role, X, Y),
-    \+ occupied(X, Y, Team, Role).
+    \+ too_close(X, Y, Team, Role).
 
 % Try move logic
 % 1. Try moving diagonally towards the ball
@@ -148,9 +138,9 @@ kick_ball(Team, Role) :-
     player(Team, Role, position(X1, Y1), stamina(S)),
     S > 0,
     ball(position(X2, Y2)),
-    % Check if within 5 units
-    abs(X1 - X2) =< 5,
-    abs(Y1 - Y2) =< 5,
+    % Check if within 4 units
+    abs(X1 - X2) =< 4,
+    abs(Y1 - Y2) =< 4,
     goal_area(Team, MinX, GoalMaxX, MinY, GoalMaxY),
     % 1. Aim towards the opponent goal
     GoalX is (MinX + GoalMaxX) // 2,  % center X of goal box
@@ -160,7 +150,6 @@ kick_ball(Team, Role) :-
     sign(XDiff, DX),
     sign(YDiff, DY),
     kick_power(Role,Power),
-    % 2. Add randomness
     random_between(-1,1,RX),
     random_between(-1,1,RY),
     % 3. Move ball
@@ -199,6 +188,8 @@ catch_ball(Team, Role) :-
 
 % ---------- 4. Goals ----------
 
+winning_score(2).
+
 % Goal area
 goal_area(team1, 98, 100, 30, 40).
 goal_area(team2, 0, 2, 30, 40).
@@ -212,18 +203,57 @@ ball_in_goal(Team) :-
     BY >= MinY,
     BY =< MaxY.
 
+% Update score for the team that scored
+update_score(Team) :-
+    retract(score(Team, OldScore)),
+    NewScore is OldScore + 1,
+    assertz(score(Team, NewScore)).
+
+% Print current scoreboard
+print_score :-
+    score(team1, S1),
+    score(team2, S2),
+    format('  SCORE  |  team1: ~w  -  team2: ~w  |~n', [S1, S2]).
+
+% Check if a team has reached the winning score
+check_winner :-
+    winning_score(W),
+    score(Team, S),
+    S >= W, !,
+    assertz(game_over),
+    format('===================================================~n'),
+    format('*** ~w WINS THE MATCH! GAME OVER! ***~n', [Team]),
+    format('===================================================~n').
+check_winner.
+
+% Set formations after a goal: scorer defends, other team attacks
+set_roles_after_goal(ScoringTeam) :-
+    ( ScoringTeam = team1 -> OtherTeam = team2 ; OtherTeam = team1 ),
+    retractall(team_role(_, _)),
+    assertz(team_role(ScoringTeam, defend)),
+    assertz(team_role(OtherTeam, attack)),
+    apply_formations.
+
 % Check if a goal happens
 check_goal :-
     ball_in_goal(Team),
-    % 1. Print a message
+    % 1. Update score
+    update_score(Team),
+    % 2. Print a message
     format('===================================================~n'),
-    format('~w SCORES! Swapping Formations...~n', [Team]),
-    format('===================================================~n'),
-    % 2. Reset ball to the middle
+    format('GOAL! ~w SCORES!~n', [Team]),
+    print_score,
+    % 3. Reset ball to the middle
     retract(ball(_)),
     assertz(ball(position(50,35))),
-    % 3. Swap roles
-    swap_roles,
+    % 4. Check for winner first (may set game_over), then reform if game continues
+    check_winner,
+    ( game_over ->
+        true
+    ;
+        format('~w defends, other team attacks — Resetting Formations...~n', [Team]),
+        set_roles_after_goal(Team)
+    ),
     !.
 % check_goal will be true no matter what
 check_goal :- true.
@@ -245,26 +275,61 @@ recovery_rate(defender2, 5).
 recovery_rate(forward1, 2).
 recovery_rate(forward2, 2).
 
+max_stamina(goalkeeper, 100).
+max_stamina(defender1, 100).
+max_stamina(defender2, 100).
+max_stamina(forward1, 150).
+max_stamina(forward2, 150).
+
 % Recover stamina for players
 % 1. When stamina < 100
 recover_stamina(Team, Role) :-
     is_resting(Team,Role),
     player(Team, Role, position(X, Y), stamina(S)),
     recovery_rate(Role, R),
-    S < 100,                    % only recover if not already full
-    NewS is min(100, S + R),    % cap recovery at 100
+    max_stamina(Role, Max),
+    S < Max,                    % only recover if not already full
+    NewS is min(Max, S + R),    % cap recovery at 100
     retract(player(Team, Role, position(X, Y), stamina(S))),
     assertz(player(Team, Role, position(X, Y), stamina(NewS))),
     format('~w ~w recovers stamina to ~w~n', [Team, Role, NewS]).
 % 2. When stamina is full
 recover_stamina(Team, Role) :-
-    player(Team, Role, _, stamina(100)).
+    player(Team, Role, _, stamina(S)),
+    max_stamina(Role, Max),
+    S >= Max.
 % 3. When player is active
 recover_stamina(Team, Role) :-
     \+ is_resting(Team, Role),
     player(Team, Role, _, stamina(_)),
     format('~w ~w is active — no stamina recovery~n', [Team, Role]).
 
+% ---------- เพิ่มในส่วน 5 หรือ 8 ----------
+
+% ทุกคนที่เหลือในสนามหมดแรง (นับเฉพาะคนที่ยัง active ไม่ใช่ตัวสำรอง)
+all_field_exhausted :-
+    \+ (player(_, _, _, stamina(S)), S > 0).
+
+% Timeout: ฟื้นสตามินาให้ทุกคนเมื่อเกิด deadlock
+timeout_recovery :-
+    all_field_exhausted, !,
+    format('===================================================~n'),
+    format('!!! REFEREE TIMEOUT - ALL PLAYERS EXHAUSTED !!!~n'),
+    format('Water break. Everyone recovers to 40 stamina.~n'),
+    format('===================================================~n'),
+    findall(pdata(T, R, Pos), player(T, R, Pos, _), Players),
+    retractall(player(_, _, _, _)),
+    restore_timeout(Players),
+    % รีเซ็ตบอลด้วย เพราะคงค้างอยู่ที่ไหนสักแห่ง
+    retractall(ball(_)),
+    assertz(ball(position(50, 35))).
+timeout_recovery.  % กรณีปกติ ไม่ทำอะไร
+
+restore_timeout([]).
+restore_timeout([pdata(T, R, Pos) | Rest]) :-
+    assertz(player(T, R, Pos, stamina(40))),
+    format('~w ~w refreshed to 40 stamina~n', [T, R]),
+    restore_timeout(Rest).
 
 % ---------- 6. Substitutions ----------
 
@@ -273,7 +338,7 @@ substitutions(team1, 0).
 substitutions(team2, 0).
 
 % Each team has 2 substitute players
-max_substitutions(2).
+max_substitutions(2). %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 % Substitution logic
 % 1. When plyer is exhausted (stamina = 0)
@@ -281,10 +346,11 @@ handle_substitution(Team, Role) :-
     player(Team, Role, position(X, Y), stamina(0)),
     substitutions(Team, Count),
     max_substitutions(Max),
+    max_stamina(Role, Maxx),
     Count < Max, !,
     NewCount is Count + 1,
     retract(player(Team, Role, position(X, Y), stamina(0))),
-    assertz(player(Team, Role, position(X, Y), stamina(100))),
+    assertz(player(Team, Role, position(X, Y), stamina(Maxx))),
     retract(substitutions(Team, Count)),
     assertz(substitutions(Team, NewCount)),
     format('SUBSTITUTION: ~w ~w replaced (Subs: ~w/~w)~n',
@@ -312,19 +378,19 @@ check_substitutions :-
     handle_substitution(team2, defender1),
     handle_substitution(team2, defender2),
     handle_substitution(team2, forward1),
-    handle_substitution(team2, forward2).
+    handle_substitution(teaam2, forward2).
 
-% ---------- 7. Teams and Formation ----------
-
+% ---------- 7. Teams and Formatio ----------
 % Restoring stamina
 % 1. Base case
 restore_and_boost_stamina([]).
 % 2. Recursive case
 restore_and_boost_stamina([stamina_data(Team, Role, OldS) | Rest]) :-
-    NewS is min(100, OldS + 10),
+    max_stamina(Role, Max),
+    NewS is min(Max, OldS + 10),
     retract(player(Team, Role, Pos, _)),
     assertz(player(Team, Role, Pos, stamina(NewS))),
-    format('~w ~w recovers +10 stamina (Now: ~w) after goal!~n', [Team, Role, NewS]),
+    format('~w ~w recovers +10 stamina (Now: ~w/~w) after goal!~n', [Team, Role, NewS, Max]),
     restore_and_boost_stamina(Rest).
 
 % Formation system
@@ -351,48 +417,48 @@ swap_roles :-
 % Team setups
 % Team1
 setup_team1(attack) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
-    assertz(player(team1, defender1, position(24, 35), stamina(0))),
-    assertz(player(team1, defender2, position(38, 22), stamina(0))),
-    assertz(player(team1, forward1, position(38, 47), stamina(0))),
-    assertz(player(team1, forward2, position(50, 35), stamina(0))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(24, 35), stamina(100))),
+    assertz(player(team1, defender2, position(38, 22), stamina(100))),
+    assertz(player(team1, forward1, position(38, 47), stamina(150))),
+    assertz(player(team1, forward2, position(50, 35), stamina(150))),
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
-    assertz(zone(team1, defender1, 0, 70, 0, 70)),
-    assertz(zone(team1, defender2, 0, 70, 0, 70)),
+    assertz(zone(team1, defender1, 0, 60, 0, 70)),
+    assertz(zone(team1, defender2, 0, 60, 0, 70)),
     assertz(zone(team1, forward1, 25, 100, 0, 70)),
     assertz(zone(team1, forward2, 25, 100, 0, 70)).
 setup_team1(defend) :-
-    assertz(player(team1, goalkeeper, position(2, 35), stamina(0))),
-    assertz(player(team1, defender1, position(16, 47), stamina(0))),
-    assertz(player(team1, defender2, position(16, 23), stamina(0))),
-    assertz(player(team1, forward1, position(32, 47), stamina(0))),
-    assertz(player(team1, forward2, position(32, 23), stamina(0))),
+    assertz(player(team1, goalkeeper, position(2, 35), stamina(100))),
+    assertz(player(team1, defender1, position(21, 47), stamina(100))),
+    assertz(player(team1, defender2, position(21, 23), stamina(100))),
+    assertz(player(team1, forward1, position(37, 47), stamina(150))),
+    assertz(player(team1, forward2, position(37, 23), stamina(150))),
     assertz(zone(team1, goalkeeper, 0, 20, 0, 70)),
-    assertz(zone(team1, defender1, 0, 50, 0, 70)),
-    assertz(zone(team1, defender2, 0, 50, 0, 70)),
-    assertz(zone(team1, forward1, 10, 60, 0, 70)),
-    assertz(zone(team1, forward2, 10, 60, 0, 70)).
+    assertz(zone(team1, defender1, 0, 60, 0, 70)),
+    assertz(zone(team1, defender2, 0, 60, 0, 70)),
+    assertz(zone(team1, forward1, 25, 100, 0, 70)),
+    assertz(zone(team1, forward2, 25, 100, 0, 70)).
 % Team2
 setup_team2(defend) :-
     assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
-    assertz(player(team2, defender1, position(84, 47), stamina(100))),
-    assertz(player(team2, defender2, position(84, 23), stamina(100))),
-    assertz(player(team2, forward1, position(68, 47), stamina(100))),
-    assertz(player(team2, forward2, position(68, 23), stamina(100))),
+    assertz(player(team2, defender1, position(79, 47), stamina(100))),
+    assertz(player(team2, defender2, position(79, 23), stamina(100))),
+    assertz(player(team2, forward1, position(63, 47), stamina(150))),
+    assertz(player(team2, forward2, position(63, 23), stamina(150))),
     assertz(zone(team2, goalkeeper, 80, 100, 0, 70)),
-    assertz(zone(team2, defender1, 30, 100, 0, 70)),
-    assertz(zone(team2, defender2, 30, 100, 0, 70)),
+    assertz(zone(team2, defender1, 40, 100, 0, 70)),
+    assertz(zone(team2, defender2, 40, 100, 0, 70)),
     assertz(zone(team2, forward1, 0, 75, 0, 70)),
     assertz(zone(team2, forward2, 0, 75, 0, 70)).
 setup_team2(attack) :-
     assertz(player(team2, goalkeeper, position(98, 35), stamina(100))),
     assertz(player(team2, defender1, position(76, 35), stamina(100))),
     assertz(player(team2, defender2, position(62, 22), stamina(100))),
-    assertz(player(team2, forward1, position(62, 47), stamina(100))),
-    assertz(player(team2, forward2, position(50, 35), stamina(100))),
+    assertz(player(team2, forward1, position(62, 47), stamina(150))),
+    assertz(player(team2, forward2, position(50, 35), stamina(150))),
     assertz(zone(team2, goalkeeper, 80, 100, 0, 70)),
-    assertz(zone(team2, defender1, 30, 100, 0, 70)),
-    assertz(zone(team2, defender2, 30, 100, 0, 70)),
+    assertz(zone(team2, defender1, 40, 100, 0, 70)),
+    assertz(zone(team2, defender2, 40, 100, 0, 70)),
     assertz(zone(team2, forward1, 0, 75, 0, 70)),
     assertz(zone(team2, forward2, 0, 75, 0, 70)).
 
@@ -401,12 +467,7 @@ setup_team2(attack) :-
 simulate_round :-
     % 1. Check goal from previous kick_ball
     check_goal,
-    % 2. Kicking attempts
-    ( once((kick_ball(team1, forward1) ; kick_ball(team1, forward2) ;
-            kick_ball(team2, forward1) ; kick_ball(team2, forward2) ;
-            kick_ball(team1, defender1) ; kick_ball(team1, defender2) ;
-            kick_ball(team2, defender1) ; kick_ball(team2, defender2)));
-            true),
+    timeout_recovery,  % Check for timeout deadlock
     % 3. Movement
     format('===================================================~n'),
     format('Player Movements~n'),
@@ -420,6 +481,12 @@ simulate_round :-
     move_towards_ball(team2, defender1),
     move_towards_ball(team2, defender2),
     goalkeeper_track_ball(team2),
+    % 2. Kicking attempts
+    ( once((kick_ball(team1, forward1) ; kick_ball(team1, forward2) ;
+            kick_ball(team2, forward1) ; kick_ball(team2, forward2) ;
+            kick_ball(team1, defender1) ; kick_ball(team1, defender2) ;
+            kick_ball(team2, defender1) ; kick_ball(team2, defender2)));
+            true),
     % 4. Goalkeeper catches
     (catch_ball(team1, goalkeeper) ; true),
     (catch_ball(team2, goalkeeper) ; true),
@@ -441,10 +508,31 @@ simulate_round :-
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
 
+start(N) :-
+    format('===================================================~n'),
+    format('MATCH START: Initializing Formations...~n'),
+    format('===================================================~n'),
+    % 1. Reset scores and game state for a fresh game
+    retractall(score(_, _)),
+    assertz(score(team1, 0)),
+    assertz(score(team2, 0)),
+    retractall(game_over),
+    % 2. Set up players and zones
+    apply_formations,
+    % 3. Run the simulation
+    run_simulation(N),
+    % 4. Print final score
+    format('===================================================~n'),
+    format('FULL TIME!~n'),
+    print_score,
+    format('===================================================~n').
+
 % Run Simulation
-% 1. Base case
-run_simulation(0).
-% 2. Recursive case
+% 1. Base case: no rounds left
+run_simulation(0) :- !.
+% 2. Base case: a team has won
+run_simulation(_) :- game_over, !.
+% 3. Recursive case
 run_simulation(N) :-
     N > 0,
     simulate_round,

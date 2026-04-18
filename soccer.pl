@@ -9,6 +9,9 @@
 :- dynamic substitutions/2.
 :- dynamic score/2.
 :- dynamic game_over/0.
+:- dynamic last_ball/1.
+:- dynamic stuck_counter/1.
+:- dynamic bench_player/3.
 
 % Initial team role
 team_role(team1, attack).
@@ -17,6 +20,15 @@ team_role(team2, defend).
 % Initial scores
 score(team1, 0).
 score(team2, 0).
+
+% Bench (substitute) players — each team has 2 subs, positionless on the bench
+bench_player(team1, sub1, 100).
+bench_player(team1, sub2, 100).
+bench_player(team2, sub1, 100).
+bench_player(team2, sub2, 100).
+
+% Initial stuck counter
+stuck_counter(0).
 
 field(size(100, 70)). % Field dimension --> Width:100 Height: 70
 ball(position(50, 35)). % Ball is initially in the center of the field
@@ -29,6 +41,7 @@ within_zone(Team, Role, X, Y) :-
     Y >= MinY, Y =< MaxY.
 
 % ---------- 3. Movements ----------
+min_player_distance(4).
 
 % Helper fuction to normalise movement (1 step at a time)
 sign(X, 1) :- X > 0.
@@ -40,10 +53,21 @@ occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
 
+% True if another player sits within min_player_distance of (X,Y)
+too_close(X, Y, Team, Role) :-
+    min_player_distance(D),
+    DSq is D * D,
+    player(Team, OtherRole, position(OX, OY), _),
+    OtherRole \= Role,  % same team different role
+    DX is OX - X,
+    DY is OY - Y,
+    DistSq is DX*DX + DY*DY,
+    DistSq < DSq.
+
 % Prevent players from overlapping
 free(Team, Role, X, Y) :-
     within_zone(Team, Role, X, Y),
-    \+ occupied(X, Y, Team, Role).
+    \+ too_close(X, Y, Team, Role).
 
 % Try move logic
 % 1. Try moving diagonally towards the ball
@@ -84,10 +108,11 @@ move_towards_ball(Team, Role) :-
         format('~w ~w moves to (~w, ~w) with stamina ~w~n', [Team, Role, NewX, NewY, NewS]);
         % If at zone boundary or location is occupied, dont move
         format('~w ~w stays at (~w, ~w) — blocked or zone boundary~n', [Team, Role, X1, Y1])).
-% 2. When player is exhausted
+
+% 2. When player is exhausted, they stay still and wait to be substituted
 move_towards_ball(Team, Role) :-
     player(Team, Role, _, stamina(0)),
-    format('~w ~w is too tired to move!~n', [Team, Role]).
+    format('~w ~w is too tired to move — waiting for substitution~n', [Team, Role]).
 
 % Goalkeeper specific movements: can only move in Y direction
 % 1. When goalkeepers stamina > 0
@@ -293,33 +318,79 @@ recover_stamina(Team, Role) :-
     player(Team, Role, _, stamina(_)),
     format('~w ~w is active — no stamina recovery~n', [Team, Role]).
 
+% ---------- Bench recovery ----------
+bench_max_stamina(100).
+bench_recovery_rate(8).
+
+recover_bench(Team, Slot) :-
+    bench_player(Team, Slot, S),
+    bench_max_stamina(Max),
+    bench_recovery_rate(R),
+    S < Max, !,
+    NewS is min(Max, S + R),
+    retract(bench_player(Team, Slot, S)),
+    assertz(bench_player(Team, Slot, NewS)),
+    format('~w bench ~w recovers stamina to ~w~n', [Team, Slot, NewS]).
+recover_bench(_, _).
+
+recover_bench_all :-
+    recover_bench(team1, sub1),
+    recover_bench(team1, sub2),
+    recover_bench(team2, sub1),
+    recover_bench(team2, sub2).
+
 % ---------- เพิ่มในส่วน 5 หรือ 8 ----------
+count_active_outfielders(N) :-
+    findall(1,
+            (player(_, R, _, stamina(S)), R \= goalkeeper, S > 0),
+            L),
+    length(L, N).
 
-% ทุกคนที่เหลือในสนามหมดแรง (นับเฉพาะคนที่ยัง active ไม่ใช่ตัวสำรอง)
-all_field_exhausted :-
-    \+ (player(_, _, _, stamina(S)), S > 0).
+nobody_can_reach_ball :-
+    ball(position(BX, BY)),
+    \+ ( player(_, Role, position(PX, PY), stamina(S)),
+         S > 0, Role \= goalkeeper,
+         abs(PX - BX) =< 15, abs(PY - BY) =< 15 ).
 
-% Timeout: ฟื้นสตามินาให้ทุกคนเมื่อเกิด deadlock
+deadlock_detected :-
+    count_active_outfielders(N), N =< 2, !.
+deadlock_detected :-
+    nobody_can_reach_ball.
+
 timeout_recovery :-
-    all_field_exhausted, !,
+    deadlock_detected, !,
     format('===================================================~n'),
-    format('!!! REFEREE TIMEOUT - ALL PLAYERS EXHAUSTED !!!~n'),
+    format('!!! REFEREE TIMEOUT - DEADLOCK DETECTED !!!~n'),
     format('Water break. Everyone recovers to 40 stamina.~n'),
     format('===================================================~n'),
-    findall(pdata(T, R, Pos), player(T, R, Pos, _), Players),
-    retractall(player(_, _, _, _)),
-    restore_timeout(Players),
-    % รีเซ็ตบอลด้วย เพราะคงค้างอยู่ที่ไหนสักแห่ง
+    timeout_recovery_force,
     retractall(ball(_)),
     assertz(ball(position(50, 35))).
-timeout_recovery.  % กรณีปกติ ไม่ทำอะไร
+timeout_recovery.
 
-restore_timeout([]).
-restore_timeout([pdata(T, R, Pos) | Rest]) :-
-    assertz(player(T, R, Pos, stamina(40))),
-    format('~w ~w refreshed to 40 stamina~n', [T, R]),
-    restore_timeout(Rest).
+timeout_recovery_force :-
+    findall(pdata(T, R, Pos), player(T, R, Pos, _), Players),
+    retractall(player(_, _, _, _)),
+    restore_timeout(Players).
 
+check_ball_stuck :-
+    ball(position(BX, BY)),
+    ( last_ball(position(LBX, LBY)), BX =:= LBX, BY =:= LBY
+    -> retract(stuck_counter(C)),
+       NewC is C + 1,
+       assertz(stuck_counter(NewC)),
+       ( NewC >= 8 ->
+           format('!!! BALL STUCK FOR 8 ROUNDS - FORCING RESET !!!~n'),
+           retract(ball(_)), assertz(ball(position(50, 35))),
+           retractall(stuck_counter(_)), assertz(stuck_counter(0)),
+           retractall(last_ball(_)),
+           timeout_recovery_force
+       ;   true )
+    ;  retractall(last_ball(_)),
+       assertz(last_ball(position(BX, BY))),
+       retractall(stuck_counter(_)),
+       assertz(stuck_counter(0))
+    ).
 % ---------- 6. Substitutions ----------
 
 % Tracks how many substitutions each team has used
@@ -327,31 +398,40 @@ substitutions(team1, 0).
 substitutions(team2, 0).
 
 % Each team has 2 substitute players
-max_substitutions(2). %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% max_substitutions(2). %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 % Substitution logic
-% 1. When plyer is exhausted (stamina = 0)
+% Find the bench player with highest stamina (must be > 0)
+find_best_bench(Team, Slot, Stamina) :-
+    findall(S-SL, bench_player(Team, SL, S), Pairs),
+    Pairs \= [],
+    sort(0, @>=, Pairs, [Stamina-Slot|_]),
+    Stamina > 0.
+
+% 1. Field player exhausted AND bench has someone ready → swap
 handle_substitution(Team, Role) :-
     player(Team, Role, position(X, Y), stamina(0)),
-    substitutions(Team, Count),
-    max_substitutions(Max),
-    max_stamina(Role, Maxx),
-    Count < Max, !,
-    NewCount is Count + 1,
+    find_best_bench(Team, BestSlot, BestStamina), !,
+    max_stamina(Role, RoleMax),
+    InStamina is min(BestStamina, RoleMax),
+    % Swap: field player → bench at 0, bench player → field slot
+    retract(bench_player(Team, BestSlot, BestStamina)),
+    assertz(bench_player(Team, BestSlot, 0)),
     retract(player(Team, Role, position(X, Y), stamina(0))),
-    assertz(player(Team, Role, position(X, Y), stamina(Maxx))),
+    assertz(player(Team, Role, position(X, Y), stamina(InStamina))),
+    % Counter (unlimited — display only)
     retract(substitutions(Team, Count)),
+    NewCount is Count + 1,
     assertz(substitutions(Team, NewCount)),
-    format('SUBSTITUTION: ~w ~w replaced (Subs: ~w/~w)~n',
-           [Team, Role, NewCount, Max]).
-% 2. When no substitutes left
+    format('SUBSTITUTION: ~w ~w <- bench ~w (stamina: ~w/~w, total subs: ~w)~n',
+           [Team, Role, BestSlot, InStamina, RoleMax, NewCount]).
+
+% 2. Field player exhausted but bench not ready (all at 0) → wait
 handle_substitution(Team, Role) :-
     player(Team, Role, _, stamina(0)),
-    substitutions(Team, Count),
-    max_substitutions(Max),
-    Count >= Max, !,
-    format('~w ~w exhausted — no subs left!~n', [Team, Role]).
-% 3. When player is not exhausted yet
+    format('~w ~w exhausted — bench not ready yet!~n', [Team, Role]).
+
+% 3. Player still has stamina → no action
 handle_substitution(Team, Role) :-
     player(Team, Role, _, stamina(S)),
     S > 0, !.
@@ -367,7 +447,7 @@ check_substitutions :-
     handle_substitution(team2, defender1),
     handle_substitution(team2, defender2),
     handle_substitution(team2, forward1),
-    handle_substitution(teaam2, forward2).
+    handle_substitution(team2, forward2).
 
 % ---------- 7. Teams and Formatio ----------
 % Restoring stamina
@@ -457,6 +537,7 @@ simulate_round :-
     % 1. Check goal from previous kick_ball
     check_goal,
     timeout_recovery,  % Check for timeout deadlock
+    check_ball_stuck,
     % 3. Movement
     format('===================================================~n'),
     format('Player Movements~n'),
@@ -492,29 +573,39 @@ simulate_round :-
     recover_stamina(team2, defender2),
     recover_stamina(team2, forward1),
     recover_stamina(team2, forward2),
+    recover_bench_all,
     check_substitutions,
     % 6. Report ball status
     ball(position(BX, BY)),
     format('Ball is now at (~w, ~w)~n', [BX, BY]).
 
 start(N) :-
-    format('===================================================~n'),
+    format('==================================================~n'),
     format('MATCH START: Initializing Formations...~n'),
-    format('===================================================~n'),
-    % 1. Reset scores and game state for a fresh game
+    format('==================================================~n'),
     retractall(score(_, _)),
     assertz(score(team1, 0)),
     assertz(score(team2, 0)),
+    retractall(substitutions(_, _)),
+    assertz(substitutions(team1, 0)),
+    assertz(substitutions(team2, 0)),
     retractall(game_over),
-    % 2. Set up players and zones
+
+    % --- Randomise starting roles ---
+    retractall(team_role(_, _)),
+    random_member(Starter, [team1, team2]),
+    ( Starter = team1 -> Other = team2 ; Other = team1 ),
+    assertz(team_role(Starter, attack)),
+    assertz(team_role(Other, defend)),
+    format('COIN TOSS: ~w kicks off (attack), ~w defends~n', [Starter, Other]),
+    % --------------------------------
+
     apply_formations,
-    % 3. Run the simulation
     run_simulation(N),
-    % 4. Print final score
-    format('===================================================~n'),
+    format('==================================================~n'),
     format('FULL TIME!~n'),
     print_score,
-    format('===================================================~n').
+    format('==================================================~n').
 
 % Run Simulation
 % 1. Base case: no rounds left
