@@ -462,7 +462,7 @@ class Renderer:
             lbl = self.f_m.render(
                 f"TEAM {'1' if team=='team1' else '2'}  "
                 f"[{roles.get(team,'?').upper()}]  "
-                f"SUBS {subs.get(team,0)}/3",
+                f"SUBS {subs.get(team,0)}",
                 True, col)
             self.screen.blit(lbl, (lx, 52))
 
