@@ -188,7 +188,9 @@ closest_kicker(Team, Role) :-
               Dist is (PX - BX)*(PX - BX) + (PY - BY)*(PY - BY) ),
             Cands),
     Cands \= [],
-    sort(Cands, [_-Team-Role | _]).
+    sort(Cands, [MinDist-_-_ | _]),                        % Find the minimum distance
+    findall(T-R, member(MinDist-T-R, Cands), Tied),        % Find all players tied for closest
+    random_member(Team-Role, Tied).                        % Randomly select one if there is a tie
 
 % One kick attempt per round, by the closest eligible player.
 attempt_kick :-
