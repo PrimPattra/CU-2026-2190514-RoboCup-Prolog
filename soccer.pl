@@ -1,4 +1,4 @@
-% ---------- 1. Initial Facts ----------
+% ---------- 1. Game Setup & Initial Facts ----------
 :- use_module(library(random)). % import random number functions
 :- set_random(seed(random)).
 
@@ -15,11 +15,11 @@
 :- dynamic bench_player/3.
 
 
-% Initial scores
+% Initial scores for both teams
 score(team1, 0).
 score(team2, 0).
 
-% Bench (substitute) players — each team has 2 subs, positionless on the bench
+% Bench (substitute) players — each team has 2 subs on the bench
 bench_player(team1, sub1, 100).
 bench_player(team1, sub2, 100).
 bench_player(team2, sub1, 100).
@@ -31,14 +31,14 @@ stuck_counter(0).
 field(size(100, 70)). % Field dimension --> Width:100 Height: 70
 ball(position(50, 35)). % Ball is initially in the center of the field
 
-% ---------- 2. Zoneing ----------
+% ---------- 2. Field Zone ----------
 % True if position is within the allowed zone
 within_zone(Team, Role, X, Y) :-
     zone(Team, Role, MinX, MaxX, MinY, MaxY),
     X >= MinX, X =< MaxX,
     Y >= MinY, Y =< MaxY.
 
-% ---------- 3. Movements ----------
+% ---------- 3. Movement System ----------
 min_player_distance(4).
 
 % Helper fuction to normalise movement (1 step at a time)
@@ -46,12 +46,12 @@ sign(X, 1) :- X > 0.
 sign(X, -1) :- X < 0.
 sign(X, 0) :- X =:= 0.
 
-% Check is a location is occupied
+% Check is a location is already occupied
 occupied(X,Y,Team,Role) :-
     player(OtherTeam, OtherRole, position(X,Y), _),
     (OtherTeam \= Team ; OtherRole \= Role).
 
-% True if another player sits within min_player_distance of (X,Y)
+% True if another player sits within min_player_distance of (X,Y) to prevent players from clustering too close together
 too_close(X, Y, Team, Role) :-
     min_player_distance(D),
     DSq is D * D,
@@ -357,7 +357,6 @@ recover_bench_all :-
     recover_bench(team2, sub1),
     recover_bench(team2, sub2).
 
-% ---------- เพิ่มในส่วน 5 หรือ 8 ----------
 count_active_outfielders(N) :-
     findall(1,
             (player(_, R, _, stamina(S)), R \= goalkeeper, S > 0),
