@@ -511,7 +511,7 @@ class Renderer:
             icon_y = 62
             for bp in bench.get(team, []):
                 self.draw_bench_icon(icon_x, icon_y, bp["stamina"], col)
-                icon_x += 32  # ระยะห่างระหว่างไอคอน
+                icon_x += 32  # distance between icon
 
         bot = pygame.Surface((WINDOW_W, 32), pygame.SRCALPHA)
         bot.fill((*C_PANEL, 210))
@@ -712,7 +712,7 @@ def main():
                 if score[scored] >= WIN_SCORE:
                     game_over = True
                     winner = scored
-                    # confetti ใหญ่ฉลอง
+                    # confetti 
                     for _ in range(3):
                         parts.burst(WINDOW_W // 2, WINDOW_H // 2,
                                     C_TEAM1 if winner == "team1" else C_TEAM2, 80)
