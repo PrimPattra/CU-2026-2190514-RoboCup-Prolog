@@ -197,27 +197,35 @@ class PrologBridge:
         
         self.ok = PYSWIP_AVAILABLE and file_exists
         
+        self.starter = None  # who kicked off
+
         if self.ok:
             try:
                 self.pl = Prolog()
                 self.pl.consult(pl_path_prolog)
                 print(f"[OK] Successfully Loaded {pl_path_prolog}")
-                
-                list(self.pl.query("apply_formations"))
-                print("[OK] Formations applied. Players spawned successfully.")
+
+                list(self.pl.query("random_kickoff"))
+                for s in self.pl.query("team_role(Team, attack)"):
+                    self.starter = str(s["Team"])
+                print(f"[OK] Coin toss done — {self.starter} kicks off.")
 
             except Exception as e:
                 print(f"[ERROR] Prolog consult failed: {e}")
-                self.ok = False  # ถ้าโหลดไม่เข้า ให้ถอยกลับไป Demo
-        
+                self.ok = False
+
         if not self.ok:
             print(f"[WARN] Running in DEMO mode")
             self.pl   = None
             self._demo = self._init_demo()
+            # Pick a random starter for demo mode too
+            self.starter = random.choice(["team1", "team2"])
+            other = "team2" if self.starter == "team1" else "team1"
+            self._demo["roles"] = {self.starter: "attack", other: "defend"}
 
     # ── public ────────────────────────────────────────────────────────────────
     def step(self):
-        if self.ok: list(self.pl.query("simulate_round"))
+        if self.ok: list(self.pl.query("once(simulate_round)"))
         else:       self._demo_step()
 
     def players(self):
@@ -250,6 +258,19 @@ class PrologBridge:
                 d[str(s["Team"])] = int(s["Count"])
             return d
         return {"team1": 0, "team2": 0}
+
+    def bench(self):
+        if self.ok:
+            d = {"team1": [], "team2": []}
+            for s in self.pl.query("bench_player(Team,Slot,S)"):
+                d[str(s["Team"])].append(
+                    {"slot": str(s["Slot"]), "stamina": int(s["S"])})
+            for t in d:
+                d[t].sort(key=lambda x: x["slot"])  # sub1, sub2 เรียงคงที่
+            return d
+        # demo fallback
+        return {"team1": [{"slot":"sub1","stamina":100},{"slot":"sub2","stamina":100}],
+                "team2": [{"slot":"sub1","stamina":100},{"slot":"sub2","stamina":100}]}
 
     # ── demo ──────────────────────────────────────────────────────────────────
     def _init_demo(self):
@@ -441,8 +462,28 @@ class Renderer:
             py = sy + int(math.sin(a)*(BALL_R*0.52))
             pygame.draw.circle(self.screen, (50, 50, 50), (px, py), 2)
 
+    def draw_bench_icon(self, x, y, stamina, team_col):
+        """วาดไอคอนผู้เล่นเล็กๆ พร้อมหลอดสตามิน่าและตัวเลข"""
+        # Head (วงกลม)
+        pygame.draw.circle(self.screen, team_col, (x, y - 7), 4)
+        pygame.draw.circle(self.screen, (0, 0, 0), (x, y - 7), 4, 1)
+        # Body (สี่เหลี่ยมคางหมู)
+        body = [(x - 6, y + 6), (x + 6, y + 6), (x + 4, y - 2), (x - 4, y - 2)]
+        pygame.draw.polygon(self.screen, team_col, body)
+        pygame.draw.polygon(self.screen, (0, 0, 0), body, 1)
+        # Stamina bar
+        bw, bh = 18, 3
+        bx = x - bw // 2
+        by = y + 9
+        pygame.draw.rect(self.screen, (50, 50, 50), (bx, by, bw, bh))
+        pygame.draw.rect(self.screen, stamina_col(stamina),
+                        (bx, by, int((stamina / 100) * bw), bh))
+        # ตัวเลขสตามิน่า
+        num = self.f_s.render(str(stamina), True, C_TEXT)
+        self.screen.blit(num, (x - num.get_width() // 2, by + 4))
+        
     # ── HUD ──────────────────────────────────────────────────────────────────
-    def draw_hud(self, rnd, fps, roles, subs, paused, demo):
+    def draw_hud(self, rnd, fps, roles, subs, paused, demo, bench):
         bar = pygame.Surface((WINDOW_W, FIELD_MARGIN_T - 6), pygame.SRCALPHA)
         bar.fill((*C_PANEL, 235))
         self.screen.blit(bar, (0, 0))
@@ -466,15 +507,19 @@ class Renderer:
                 True, col)
             self.screen.blit(lbl, (lx, 52))
 
+            # --- วาดไอคอน bench 2 ตัวต่อจากป้าย SUBS ---
+            icon_x = lx + lbl.get_width() + 20
+            icon_y = 62
+            for bp in bench.get(team, []):
+                self.draw_bench_icon(icon_x, icon_y, bp["stamina"], col)
+                icon_x += 32  # ระยะห่างระหว่างไอคอน
+
         bot = pygame.Surface((WINDOW_W, 32), pygame.SRCALPHA)
         bot.fill((*C_PANEL, 210))
         self.screen.blit(bot, (0, WINDOW_H-32))
         hl = self.f_s.render("SPACE=pause   UP/DOWN=speed   R=restart   Q=quit", True, C_DIM)
         self.screen.blit(hl, (WINDOW_W//2 - hl.get_width()//2, WINDOW_H-24))
-        # ---------------------------------------
 
-        self.screen.blit(self.f_m.render(f"ROUND {rnd:04d}", True, C_TEXT), (28, 14))
-        self.screen.blit(self.f_m.render(f"SPEED {fps}x",   True, C_DIM),  (28, 40))
 
     def draw_goal_banner(self, team, alpha):
         if alpha <= 0 or team is None: return
@@ -596,6 +641,13 @@ def main():
     WIN_SCORE = 2
 
     notifs = Notifications()
+
+    # Announce kickoff
+    if bridge.starter:
+        tnum = "1" if bridge.starter == "team1" else "2"
+        col  = C_TEAM1 if bridge.starter == "team1" else C_TEAM2
+        notifs.push(f"KICKOFF  -  Team {tnum} starts", col)
+        print(f"[KICKOFF] {bridge.starter} starts")
      
     while True:
         clock.tick(60)
@@ -683,7 +735,7 @@ def main():
             renderer.draw_player(p)
 
         renderer.draw_ball(*bridge.ball(), ball_pulse)
-        renderer.draw_hud(rnd, fps, bridge.roles(), bridge.subs(), paused, demo)
+        renderer.draw_hud(rnd, fps, bridge.roles(), bridge.subs(), paused, demo, bridge.bench())
         renderer.draw_goal_banner(goal_team, goal_alpha)
         renderer.draw_legend()
         renderer.draw_score(score)

@@ -1,5 +1,6 @@
 % ---------- 1. Initial Facts ----------
 :- use_module(library(random)). % import random number functions
+:- set_random(seed(random)).
 
 % Dynamic Facts:
 :- dynamic ball/1.
@@ -13,9 +14,6 @@
 :- dynamic stuck_counter/1.
 :- dynamic bench_player/3.
 
-% Initial team role
-team_role(team1, attack).
-team_role(team2, defend).
 
 % Initial scores
 score(team1, 0).
@@ -180,6 +178,24 @@ kick_ball(Team, Role) :-
     assertz(player(Team, Role, position(X1, Y1), stamina(NewS))),
     format('~w ~w kicks the ball to (~w, ~w)~n', [Team, Role, NewBallX, NewBallY]).
 
+% Find the outfield player closest to the ball who is within kicking range.
+closest_kicker(Team, Role) :-
+    ball(position(BX, BY)),
+    findall(Dist-T-R,
+            ( player(T, R, position(PX, PY), stamina(S)),
+              S > 0, R \= goalkeeper,
+              abs(PX - BX) =< 2, abs(PY - BY) =< 2,
+              Dist is (PX - BX)*(PX - BX) + (PY - BY)*(PY - BY) ),
+            Cands),
+    Cands \= [],
+    sort(Cands, [_-Team-Role | _]).
+
+% One kick attempt per round, by the closest eligible player.
+attempt_kick :-
+    closest_kicker(Team, Role),
+    kick_ball(Team, Role), !.
+attempt_kick.   % fallback — nobody close enough, no kick this round
+
 % Goalkeeper Logic
 % If ball is very close, goalkeeper catches it, the game resets
 catch_ball(Team, Role) :-
@@ -292,8 +308,8 @@ recovery_rate(forward2, 2).
 max_stamina(goalkeeper, 100).
 max_stamina(defender1, 100).
 max_stamina(defender2, 100).
-max_stamina(forward1, 150).
-max_stamina(forward2, 150).
+max_stamina(forward1, 100).
+max_stamina(forward2, 100).
 
 % Recover stamina for players
 % 1. When stamina < 100
@@ -320,7 +336,7 @@ recover_stamina(Team, Role) :-
 
 % ---------- Bench recovery ----------
 bench_max_stamina(100).
-bench_recovery_rate(8).
+bench_recovery_rate(2).
 
 recover_bench(Team, Slot) :-
     bench_player(Team, Slot, S),
@@ -474,6 +490,15 @@ apply_formations :-
     team_role(team2, Role2), setup_team2(Role2),
     restore_and_boost_stamina(OldStamina).
 
+random_kickoff :-
+    retractall(team_role(_, _)),
+    random_member(Starter, [team1, team2]),
+    ( Starter = team1 -> Other = team2 ; Other = team1 ),
+    assertz(team_role(Starter, attack)),
+    assertz(team_role(Other, defend)),
+    format('COIN TOSS: ~w kicks off (attack), ~w defends~n', [Starter, Other]),
+    apply_formations.
+
 % Swap team role (Attack <--> Defend)
 swap_roles :-
     team_role(team1, Role1),
@@ -538,7 +563,7 @@ simulate_round :-
     check_goal,
     timeout_recovery,  % Check for timeout deadlock
     check_ball_stuck,
-    % 3. Movement
+    % 2. Movement
     format('===================================================~n'),
     format('Player Movements~n'),
     move_towards_ball(team1, forward1),
@@ -551,12 +576,8 @@ simulate_round :-
     move_towards_ball(team2, defender1),
     move_towards_ball(team2, defender2),
     goalkeeper_track_ball(team2),
-    % 2. Kicking attempts
-    ( once((kick_ball(team1, forward1) ; kick_ball(team1, forward2) ;
-            kick_ball(team2, forward1) ; kick_ball(team2, forward2) ;
-            kick_ball(team1, defender1) ; kick_ball(team1, defender2) ;
-            kick_ball(team2, defender1) ; kick_ball(team2, defender2)));
-            true),
+    % 3. Kicking attempts
+    attempt_kick,
     % 4. Goalkeeper catches
     (catch_ball(team1, goalkeeper) ; true),
     (catch_ball(team2, goalkeeper) ; true),
@@ -591,16 +612,8 @@ start(N) :-
     assertz(substitutions(team2, 0)),
     retractall(game_over),
 
-    % --- Randomise starting roles ---
-    retractall(team_role(_, _)),
-    random_member(Starter, [team1, team2]),
-    ( Starter = team1 -> Other = team2 ; Other = team1 ),
-    assertz(team_role(Starter, attack)),
-    assertz(team_role(Other, defend)),
-    format('COIN TOSS: ~w kicks off (attack), ~w defends~n', [Starter, Other]),
-    % --------------------------------
-
-    apply_formations,
+    random_kickoff,
+    
     run_simulation(N),
     format('==================================================~n'),
     format('FULL TIME!~n'),
