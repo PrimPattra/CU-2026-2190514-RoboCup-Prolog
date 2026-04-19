@@ -302,16 +302,16 @@ is_resting(Team, Role) :-
 
 % Recovery rate is different for each player
 recovery_rate(goalkeeper, 10).
-recovery_rate(defender1, 5).
-recovery_rate(defender2, 5).
-recovery_rate(forward1, 2).
-recovery_rate(forward2, 2).
+recovery_rate(defender1, 2).
+recovery_rate(defender2, 2).
+recovery_rate(forward1, 5).
+recovery_rate(forward2, 5).
 
 max_stamina(goalkeeper, 100).
 max_stamina(defender1, 100).
 max_stamina(defender2, 100).
-max_stamina(forward1, 100).
-max_stamina(forward2, 100).
+max_stamina(forward1, 150).
+max_stamina(forward2, 150).
 
 % Recover stamina for players
 % 1. When stamina < 100
