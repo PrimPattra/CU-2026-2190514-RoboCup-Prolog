@@ -336,7 +336,7 @@ recover_stamina(Team, Role) :-
 
 % ---------- Bench recovery ----------
 bench_max_stamina(100).
-bench_recovery_rate(1).
+bench_recovery_rate(2).
 
 recover_bench(Team, Slot) :-
     bench_player(Team, Slot, S),
