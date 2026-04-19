@@ -178,21 +178,21 @@ class PrologBridge:
         print("\n=== DEBUG INFO ===")
         print("1. Current Working Directory:", os.getcwd())
         
-        # หา Path ของไฟล์ Python ปัจจุบัน
+        # # Get the path of the current Python file
         base_dir = os.path.dirname(os.path.abspath(__file__))
         print("2. Script Directory:", base_dir)
         
-        # ประกอบร่าง Path ของไฟล์ soccer.pl
+        # Construct the file path to soccer.pl
         pl_path = os.path.join(base_dir, pl)
         print("3. Target Prolog File:", pl_path)
         
-        # ตรวจสอบว่าไฟล์มีอยู่จริงไหม
+        # Check whether the file exists
         file_exists = os.path.exists(pl_path)
         print("4. File Exists?:", file_exists)
         print("5. Pyswip Available?:", PYSWIP_AVAILABLE)
         print("==================\n")
         
-        # เตรียม Path ให้ Prolog (ต้องใช้ Forward Slash)
+        # Prepare the path for Prolog (use forward slashes)
         pl_path_prolog = pl_path.replace("\\", "/")
         
         self.ok = PYSWIP_AVAILABLE and file_exists
@@ -266,7 +266,7 @@ class PrologBridge:
                 d[str(s["Team"])].append(
                     {"slot": str(s["Slot"]), "stamina": int(s["S"])})
             for t in d:
-                d[t].sort(key=lambda x: x["slot"])  # sub1, sub2 เรียงคงที่
+                d[t].sort(key=lambda x: x["slot"])  # sub1, sub2 fixed in order
             return d
         # demo fallback
         return {"team1": [{"slot":"sub1","stamina":100},{"slot":"sub2","stamina":100}],
@@ -368,7 +368,7 @@ class Renderer:
             pygame.draw.rect(surf, lc,
                 (p1[0], p1[1], p2[0]-p1[0], p2[1]-p1[1]), lw)
 
-        # goal nets — left (team2 scores here, blue) and right (team1 scores, gold)
+        # goal areas — left side is team2’s goal (blue), right side is team1’s goal (gold)
         gw = int((3/LOGIC_W)*FIELD_W)
         gh = int((10/LOGIC_H)*FIELD_H)
 
@@ -463,11 +463,10 @@ class Renderer:
             pygame.draw.circle(self.screen, (50, 50, 50), (px, py), 2)
 
     def draw_bench_icon(self, x, y, stamina, team_col):
-        """วาดไอคอนผู้เล่นเล็กๆ พร้อมหลอดสตามิน่าและตัวเลข"""
-        # Head (วงกลม)
+        # Head
         pygame.draw.circle(self.screen, team_col, (x, y - 7), 4)
         pygame.draw.circle(self.screen, (0, 0, 0), (x, y - 7), 4, 1)
-        # Body (สี่เหลี่ยมคางหมู)
+        # Body 
         body = [(x - 6, y + 6), (x + 6, y + 6), (x + 4, y - 2), (x - 4, y - 2)]
         pygame.draw.polygon(self.screen, team_col, body)
         pygame.draw.polygon(self.screen, (0, 0, 0), body, 1)
@@ -478,7 +477,7 @@ class Renderer:
         pygame.draw.rect(self.screen, (50, 50, 50), (bx, by, bw, bh))
         pygame.draw.rect(self.screen, stamina_col(stamina),
                         (bx, by, int((stamina / 100) * bw), bh))
-        # ตัวเลขสตามิน่า
+        # stamina number
         num = self.f_s.render(str(stamina), True, C_TEXT)
         self.screen.blit(num, (x - num.get_width() // 2, by + 4))
         
@@ -507,7 +506,7 @@ class Renderer:
                 True, col)
             self.screen.blit(lbl, (lx, 52))
 
-            # --- วาดไอคอน bench 2 ตัวต่อจากป้าย SUBS ---
+            # Draw 2 bench icons next to the SUBS label
             icon_x = lx + lbl.get_width() + 20
             icon_y = 62
             for bp in bench.get(team, []):
@@ -636,8 +635,8 @@ def main():
 
     score = {"team1": 0, "team2": 0}
     just_scored = False   # guard to prevent double-counting
-    game_over = False          # <-- เพิ่ม
-    winner    = None           # <-- เพิ่ม
+    game_over = False         
+    winner    = None           
     WIN_SCORE = 2
 
     notifs = Notifications()
